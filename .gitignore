@@ -1,0 +1,8 @@
+# 古いバージョン・個人のメモ・作業用ファイル
+game_v*.py
+説明メモ.md
+watch/
+screenshots/
+__pycache__/
+.DS_Store
+.claude/

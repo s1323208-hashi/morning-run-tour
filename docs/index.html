@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101624">
+<title>朝ランツアー</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="phone">
+  <!-- ログイン画面 -->
+  <section id="login">
+    <div class="sky">
+      <svg viewBox="0 0 400 380" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+        <circle cx="290" cy="200" r="70" fill="#3c3c64"/>
+        <circle cx="290" cy="200" r="58" fill="#6e5064"/>
+        <circle cx="290" cy="200" r="46" fill="#ff9646"/>
+        <g fill="#1c2642">
+          <rect x="0" y="240" width="40" height="140"/><rect x="36" y="210" width="30" height="170"/>
+          <rect x="150" y="230" width="46" height="150"/><rect x="192" y="190" width="26" height="190"/>
+          <rect x="224" y="246" width="40" height="134"/><rect x="262" y="216" width="34" height="164"/>
+          <rect x="300" y="234" width="44" height="146"/><rect x="340" y="200" width="26" height="180"/>
+          <rect x="362" y="228" width="40" height="152"/>
+        </g>
+        <g stroke="#eb5a46" stroke-linecap="round">
+          <line x1="104" y1="130" x2="104" y2="160" stroke-width="3"/>
+          <line x1="104" y1="158" x2="82" y2="300" stroke-width="5"/>
+          <line x1="104" y1="158" x2="126" y2="300" stroke-width="5"/>
+          <line x1="95" y1="215" x2="113" y2="215" stroke-width="4"/>
+          <line x1="89" y1="250" x2="119" y2="250" stroke-width="4"/>
+          <line x1="84" y1="282" x2="124" y2="282" stroke-width="4"/>
+        </g>
+        <polyline points="20,344 90,322 160,350 240,318 310,342 382,322" fill="none" stroke="#befa32"
+                  stroke-width="4" stroke-dasharray="10 7"/>
+        <g fill="#fff" stroke="#befa32" stroke-width="2">
+          <circle cx="90" cy="322" r="6"/><circle cx="160" cy="350" r="6"/>
+          <circle cx="240" cy="318" r="6"/><circle cx="310" cy="342" r="6"/>
+        </g>
+      </svg>
+      <h1 class="hero">朝ランツアー</h1>
+      <p class="hero-sub">東京の名所をめぐる、朝ランのコースプランナー</p>
+    </div>
+    <form class="sheet" id="login-form" autocomplete="off">
+      <h2>ようこそ</h2>
+      <p class="muted small">ニックネームを入れて、はじめよう</p>
+      <label class="muted tiny" for="nickname">ニックネーム</label>
+      <input id="nickname" maxlength="10" placeholder="例）ゆうき">
+      <span class="muted tiny">走りたい距離</span>
+      <div class="stepper center">
+        <button type="button" data-act="target" data-v="-1">−</button>
+        <b id="login-target">17 km</b>
+        <button type="button" data-act="target" data-v="1">＋</button>
+      </div>
+      <button class="big-btn lime" type="submit">はじめる</button>
+      <button class="link" type="button" data-act="guest">ゲストではじめる</button>
+      <p class="note">※ 名前はこのアプリの画面に出すだけ。どこにも保存・送信しない</p>
+    </form>
+  </section>
+
+  <!-- アプリの中 -->
+  <section id="main" hidden>
+    <header>
+      <h1 id="page-title">コースを作る</h1>
+      <div id="avatar">は</div>
+    </header>
+    <main id="content"></main>
+    <nav id="tabs"></nav>
+  </section>
+  <div id="busy" hidden><div>計算中…</div></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
