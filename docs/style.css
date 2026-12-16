@@ -34,7 +34,7 @@ button { font: inherit; cursor: pointer; border: 0; background: none; color: inh
 @keyframes ground { to { stroke-dashoffset: 17; } }
 
 /* 走る2人（app.js が canvas に描く） */
-#runners { position: absolute; inset: 0; width: 100%; height: 100%; }
+#runners, #runners3d { position: absolute; inset: 0; width: 100%; height: 100%; }
 
 .sheet { background: #fff; border-radius: 26px 26px 0 0; padding: 22px 28px 16px; display: flex; flex-direction: column; gap: 8px; }
 .sheet h2 { margin: 0; font-size: 22px; }

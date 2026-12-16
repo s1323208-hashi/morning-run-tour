@@ -584,7 +584,7 @@ function drawRunner(g, kind, cx, ground, t, scale) {
 
 function animateRunners(now) {
   const cv = $("runners");
-  if (cv && !$("login").hidden) {
+  if (cv && !window.RUNNERS_3D && !$("login").hidden) {
     const w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1;
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = w * dpr; cv.height = h * dpr; }
     const g = cv.getContext("2d");

@@ -1216,6 +1216,37 @@ def cloud(screen, x, y, s):
     pygame.draw.rect(screen, WHITE, (x, y + 6 * s, 34 * s, 12 * s), border_radius=int(6 * s))
 
 
+SPRITE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "runners.png")
+SPRITE_W, SPRITE_H, SPRITE_N = 240, 300, 16      # 1コマの大きさと、1歩ぶんのコマ数
+_sprites = {}
+
+
+def runner_frames(kind, scale):
+    """Web版の3Dキャラ（Three.js）から書き出した「走る絵」の連番を読みこむ。無ければ None。"""
+    key = (kind, scale)
+    if key not in _sprites:
+        try:
+            sheet = pygame.image.load(SPRITE_FILE).convert_alpha()
+        except (pygame.error, FileNotFoundError):
+            _sprites[key] = None
+            return None
+        row = 0 if kind == "girl" else 1
+        size = (round(SPRITE_W * scale), round(SPRITE_H * scale))
+        _sprites[key] = [pygame.transform.smoothscale(sheet.subsurface((i * SPRITE_W, row * SPRITE_H, SPRITE_W, SPRITE_H)), size)
+                         for i in range(SPRITE_N)]
+    return _sprites[key]
+
+
+def draw_runner3d(screen, kind, cx, ground, t, scale=0.55):
+    """3Dキャラを描く。(cx, ground) が足もとの真ん中。絵が無いときは2Dの draw_runner で描く。"""
+    frames = runner_frames(kind, scale)
+    if not frames:
+        draw_runner(screen, kind, cx, ground, t, 1.15)
+        return
+    img = frames[int(t / 0.62 * SPRITE_N) % SPRITE_N]
+    screen.blit(img, (cx - img.get_width() // 2, ground - round(SPRITE_H * 0.95 * scale)))
+
+
 def draw_login(screen, fonts, st):
     t = st.get("t", pygame.time.get_ticks() / 1000)       # アニメーションの時間（秒）
     gradient(screen, (0, 0, PHONE_W, PHONE_H), [(255, 227, 211), (246, 217, 239), (217, 205, 247)],
@@ -1241,8 +1272,8 @@ def draw_login(screen, fonts, st):
     off = (t * 28) % 17
     for x in range(-17, PHONE_W + 17, 17):
         pygame.draw.line(screen, WHITE, (x - off, 344), (x - off + 10, 344), 5)
-    draw_runner(screen, "girl", 130, 360, t, 1.15)
-    draw_runner(screen, "boy", 250, 360, t, 1.2)
+    draw_runner3d(screen, "girl", 128, 352, t)
+    draw_runner3d(screen, "boy", 262, 358, t)
     title = fonts["hero"].render("朝ランツアー", True, INK)
     screen.blit(fonts["hero"].render("朝ランツアー", True, WHITE), (28, 380))
     screen.blit(title, (28, 378))
