@@ -33,22 +33,8 @@ button { font: inherit; cursor: pointer; border: 0; background: none; color: inh
 .ground { animation: ground .6s linear infinite; }
 @keyframes ground { to { stroke-dashoffset: 17; } }
 
-/* 走る2人 */
-.runners { position: absolute; left: 0; right: 0; bottom: 4%; display: flex; justify-content: center; gap: 6px; }
-.runners svg { width: 34%; max-width: 132px; overflow: visible; }
-.runner { animation: bob .3s ease-in-out infinite alternate; }
-.runner.boy { animation-delay: -.15s; }
-@keyframes bob { from { transform: translateY(0); } to { transform: translateY(-5px); } }
-.limb { transform-box: view-box; animation: swing .3s ease-in-out infinite alternate; }
-.limb.back { animation-direction: alternate-reverse; }
-.leg { transform-origin: 50px 100px; } .arm { transform-origin: 50px 72px; }
-@keyframes swing { from { transform: rotate(32deg); } to { transform: rotate(-32deg); } }
-.arm.front { animation-direction: alternate-reverse; } .arm.back { animation-direction: alternate; }
-.boy .limb { animation-delay: -.15s; }
-.tail { transform-box: view-box; transform-origin: 30px 30px; animation: tail .3s ease-in-out infinite alternate; }
-@keyframes tail { from { transform: rotate(-10deg); } to { transform: rotate(14deg); } }
-.shadow { animation: shadow .3s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: center; }
-@keyframes shadow { to { transform: scaleX(.8); } }
+/* 走る2人（app.js が canvas に描く） */
+#runners { position: absolute; inset: 0; width: 100%; height: 100%; }
 
 .sheet { background: #fff; border-radius: 26px 26px 0 0; padding: 22px 28px 16px; display: flex; flex-direction: column; gap: 8px; }
 .sheet h2 { margin: 0; font-size: 22px; }

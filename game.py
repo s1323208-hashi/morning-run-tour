@@ -1131,74 +1131,83 @@ RUNNERS = {   # 女の子と男の子の色
 }
 
 
-def qbez(p0, p1, p2, n=10):
-    """2次ベジェ曲線の点（髪の形などに使う）。"""
-    return [((1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * p1[0] + t * t * p2[0],
-             (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * p1[1] + t * t * p2[1]) for t in (i / n for i in range(n + 1))]
-
-
 def draw_runner(screen, kind, cx, ground, t, scale=0.9):
-    """走っているキャラを1人描く。t（秒）で手足が動く。100×150 の絵を (cx, ground) が足もとになるように置く。"""
+    """横から見た、走っている人を1人描く（右へ走る）。t（秒）で、ひざ・ひじが曲がりながら手足が動く。
+    (cx, ground) が足もとの真ん中。長さは「体の目もり」で、scale 倍して画面に描く。"""
     c = RUNNERS[kind]
-    phase = t / 0.6 * 2 * math.pi + (math.pi / 2 if kind == "boy" else 0)   # 2人の足を少しずらす
-    swing = math.radians(32) * math.sin(phase)
-    bob = -5 * abs(math.sin(phase))                                        # 1歩ごとに体が上下にはねる
+    phase = t / 0.62 * 2 * math.pi + (1.3 if kind == "boy" else 0)    # 2人の足を少しずらす
+    rad = math.radians
 
-    def P(x, y):                                # 絵の中の位置 → 画面の位置
-        return (cx + (x - 50) * scale, ground + (y - 145 + bob) * scale)
+    def P(x, y):
+        return (cx + x * scale, ground + y * scale)
 
-    def limb(px, py, length, angle, width, color, end=None):
-        a, b = P(px, py), P(px + length * math.sin(-angle), py + length * math.cos(angle))
-        pygame.draw.line(screen, color, a, b, max(1, int(width * scale)))
+    def toward(p, length, angle):              # angle は「真下から前（右）へ」の角度
+        return (p[0] + length * math.sin(angle), p[1] + length * math.cos(angle))
+
+    def line(a, b, width, color):
+        a, b = P(*a), P(*b)
+        pygame.draw.line(screen, color, a, b, max(1, round(width * scale)))
         for q in (a, b):
             pygame.draw.circle(screen, color, q, width * scale / 2)
-        if end:                                 # くつ
-            r = pygame.Rect(0, 0, 18 * scale, 11 * scale)
-            r.center = (b[0] + 5 * scale, b[1] + 4 * scale)
-            pygame.draw.ellipse(screen, end, r)
 
-    def ellipse(x, y, rx, ry, color):
-        a = P(x - rx, y - ry)
-        pygame.draw.ellipse(screen, color, (a[0], a[1], 2 * rx * scale, 2 * ry * scale))
+    def shade(color, k=0.88):                  # 奥の手足は少し暗くして、前後が分かるように
+        return tuple(round(v * k) for v in color)
 
-    def poly(points, color):
-        pygame.draw.polygon(screen, color, [P(x, y) for x, y in points])
+    hip = (0, -62 - 3 * math.cos(2 * phase))   # 1歩ごとに体が少し上下する
+    shoulder = (hip[0] + 7, hip[1] - 34)       # 少し前かがみ
+    head = (shoulder[0] + 5, shoulder[1] - 15)
 
-    shadow = pygame.Surface((int(44 * scale * (1 - 0.1 * abs(math.sin(phase)))), int(8 * scale)), pygame.SRCALPHA)
-    pygame.draw.ellipse(shadow, (90, 78, 120, 30), shadow.get_rect())
-    screen.blit(shadow, shadow.get_rect(center=(cx, ground)))
-    limb(50, 74, 21, swing, 8, SKIN)                        # うしろの腕
-    limb(50, 100, 31, -swing, 9, SKIN, c["shoe"])           # うしろの足
-    if kind == "girl":                                      # ポニーテール（ゆれる）
-        tail = math.radians(-35 + 12 * math.sin(phase * 2))
-        pts = [(22 + 9 * math.cos(a) * math.cos(tail) - 15 * math.sin(a) * math.sin(tail),
-                34 + 9 * math.cos(a) * math.sin(tail) + 15 * math.sin(a) * math.cos(tail))
-               for a in (i / 16 * 2 * math.pi for i in range(16))]
-        poly(pts, c["hair"])
-    r = pygame.Rect(P(35, 64), (30 * scale, 32 * scale))    # シャツ
-    pygame.draw.rect(screen, c["shirt"], r, border_radius=int(13 * scale))
-    poly([(35, 90), (65, 90), (68, 104), (32, 104)], c["bottom"])
-    limb(50, 100, 31, swing, 9, SKIN, c["shoe"])            # 前の足
-    limb(50, 74, 21, -swing, 8, SKIN)                       # 前の腕
-    ellipse(51, 38, 26, 26, c["hair"])                      # 頭
-    ellipse(53, 42, 22, 22, FACE)
-    if kind == "girl":
-        poly(qbez((30, 40), (34, 14), (58, 16)) + qbez((58, 16), (76, 20), (76, 40)) +
-             qbez((76, 40), (66, 28), (52, 30)) + qbez((52, 30), (40, 31), (30, 40)), c["hair"])
-        poly([(26, 22), (35, 27), (26, 33)], (255, 143, 174))                # リボン
-        poly([(44, 27), (35, 22), (35, 33)], (255, 143, 174))
-        ellipse(35, 27, 3, 3, (255, 143, 174))
-    else:
-        poly(qbez((29, 40), (30, 16), (52, 14)) + qbez((52, 14), (72, 14), (77, 36)) +
-             [(70, 30), (66, 34), (60, 28), (54, 32), (48, 27), (42, 32), (36, 29)], c["hair"])
-        poly(qbez((27, 26), (50, 2), (78, 24)) + [(80, 30)] + qbez((80, 30), (52, 16), (26, 32)), c["shoe"])   # キャップ
-    for ex in (46, 61):                                     # 目・ほっぺ・口
-        ellipse(ex, 45, 2.8, 3.6, EYE)
-        ellipse(ex + 1, 43.5, 1, 1, WHITE)
-    ellipse(40, 53, 4.5, 2.6, CHEEK)
-    ellipse(67, 53, 4.5, 2.6, CHEEK)
-    pygame.draw.lines(screen, EYE, False, [P(x, y) for x, y in qbez((50, 54), (53.5, 58.5), (57, 54), 6)],
-                      max(1, int(2 * scale)))
+    def leg(ph, near):
+        a = rad(32) * math.sin(ph)             # 太もも: 前後にふる
+        k = rad(12 + 70 * (0.5 + 0.5 * math.cos(ph)) ** 2)   # ひざ: 足を前に出すときに大きく曲がる
+        knee = toward(hip, 31, a)
+        ankle = toward(knee, 30, a - k)
+        toe = (ankle[0] + 11, ankle[1] + 1.5)
+        skin = SKIN if near else shade(SKIN)
+        line(knee, ankle, 7, skin)
+        line(hip, knee, 9, skin)
+        line(hip, toward(hip, 12, a), 10, c["bottom"] if near else shade(c["bottom"]))   # 短パン
+        line(ankle, toe, 6, c["shoe"] if near else shade(c["shoe"]))
+
+    def arm(ph, near):
+        b = rad(-38) * math.sin(ph)            # 腕: 足と反対にふる
+        elbow = toward(shoulder, 21, b)
+        hand = toward(elbow, 18, b + rad(95))  # ひじは90度くらいに曲げる
+        skin = SKIN if near else shade(SKIN)
+        line(elbow, hand, 5.5, skin)
+        line(shoulder, elbow, 6.5, skin)
+        line(shoulder, toward(shoulder, 8, b), 8, c["shirt"] if near else shade(c["shirt"]))   # そで
+
+    w = int(40 * scale * (1 - 0.15 * abs(math.sin(phase))))          # かげ
+    shadow = pygame.Surface((w, int(7 * scale)), pygame.SRCALPHA)
+    pygame.draw.ellipse(shadow, (90, 78, 120, 35), shadow.get_rect())
+    screen.blit(shadow, shadow.get_rect(center=(cx + 4 * scale, ground)))
+    arm(phase + math.pi, False)                # 奥の腕・足
+    leg(phase + math.pi, False)
+    line(hip, shoulder, 16, c["shirt"])        # 体（シャツ）
+    line((hip[0] - 1, hip[1] - 2), (hip[0] + 1, hip[1] + 3), 14, c["bottom"])
+    leg(phase, True)                           # 前の足
+    hx, hy = head
+    line((shoulder[0] + 1, shoulder[1] - 2), (hx - 1, hy + 8), 5, SKIN)   # 首
+    if kind == "girl":                         # ポニーテール（走るとゆれる）
+        sway = 6 * math.sin(phase * 2)
+        root = (hx - 9, hy - 5)
+        pts = [root, (root[0] - 9, root[1] + 2 + sway * 0.4), (root[0] - 15, root[1] + 10 + sway),
+               (root[0] - 11, root[1] + 13 + sway), (root[0] - 4, root[1] + 6)]
+        pygame.draw.polygon(screen, c["hair"], [P(*p) for p in pts])
+        pygame.draw.circle(screen, (255, 143, 174), P(*root), 3 * scale)          # ヘアゴム
+    pygame.draw.circle(screen, FACE, P(hx, hy), 11 * scale)                      # 顔
+    hair = [(hx + 10, hy - 4), (hx + 4, hy - 11), (hx - 6, hy - 10), (hx - 11, hy - 3), (hx - 10, hy + 5),
+            (hx - 5, hy + (9 if kind == "girl" else 3)), (hx - 3, hy - 3), (hx + 6, hy - 4)]
+    pygame.draw.polygon(screen, c["hair"], [P(*p) for p in hair])
+    if kind == "boy":                          # キャップ
+        pygame.draw.polygon(screen, c["shoe"], [P(*p) for p in [(hx - 10, hy - 4), (hx - 6, hy - 12), (hx + 6, hy - 12),
+                                                                (hx + 10, hy - 6), (hx + 17, hy - 5), (hx + 16, hy - 3)]])
+    pygame.draw.circle(screen, FACE, P(hx - 2, hy + 1), 2.6 * scale)            # 耳
+    pygame.draw.circle(screen, EYE, P(hx + 6, hy - 1), 1.5 * scale)            # 目
+    pygame.draw.ellipse(screen, CHEEK, (*P(hx + 3, hy + 2.5), 4.5 * scale, 2.6 * scale))   # ほっぺ
+    pygame.draw.line(screen, EYE, P(hx + 7, hy + 5), P(hx + 9.5, hy + 4.5), max(1, round(1.4 * scale)))   # 口
+    arm(phase, True)                           # 前の腕（いちばん手前）
 
 
 def cloud(screen, x, y, s):
@@ -1232,8 +1241,8 @@ def draw_login(screen, fonts, st):
     off = (t * 28) % 17
     for x in range(-17, PHONE_W + 17, 17):
         pygame.draw.line(screen, WHITE, (x - off, 344), (x - off + 10, 344), 5)
-    draw_runner(screen, "girl", 140, 362, t)
-    draw_runner(screen, "boy", 262, 362, t)
+    draw_runner(screen, "girl", 130, 360, t, 1.15)
+    draw_runner(screen, "boy", 250, 360, t, 1.2)
     title = fonts["hero"].render("朝ランツアー", True, INK)
     screen.blit(fonts["hero"].render("朝ランツアー", True, WHITE), (28, 380))
     screen.blit(title, (28, 378))

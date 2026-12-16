@@ -520,3 +520,79 @@ document.addEventListener("click", ev => {
 $("login-form").addEventListener("submit", ev => { ev.preventDefault(); act("login"); });
 window.addEventListener("resize", () => drawMap());
 render();
+
+// ---------- ログイン画面の、走る2人（Python 版の draw_runner と同じ動き） ----------
+const RUNNERS = {
+  girl: { hair: "#9a6650", shirt: "#ffb6c9", bottom: "#cdbdf6", shoe: "#ff9fb8" },
+  boy: { hair: "#6e4c3c", shirt: "#a8e4cf", bottom: "#a9cbf4", shoe: "#8fb6f3" },
+};
+const SKIN = "#ffe1cf", FACE = "#ffe6d6", EYE = "#4a4063", CHEEK = "#ffb6c8";
+
+function shade(hex, k = 0.88) {   // 奥の手足は少し暗くして、前後が分かるように
+  const n = parseInt(hex.slice(1), 16);
+  return `rgb(${[16, 8, 0].map(b => Math.round((n >> b & 255) * k)).join(",")})`;
+}
+
+function drawRunner(g, kind, cx, ground, t, scale) {
+  const c = RUNNERS[kind], rad = d => d * Math.PI / 180;
+  const phase = t / 0.62 * 2 * Math.PI + (kind === "boy" ? 1.3 : 0);
+  const P = ([x, y]) => [cx + x * scale, ground + y * scale];
+  const toward = (p, len, a) => [p[0] + len * Math.sin(a), p[1] + len * Math.cos(a)];
+  const line = (a, b, width, color) => {
+    g.strokeStyle = color; g.lineWidth = width * scale; g.lineCap = "round";
+    g.beginPath(); g.moveTo(...P(a)); g.lineTo(...P(b)); g.stroke();
+  };
+  const hip = [0, -62 - 3 * Math.cos(2 * phase)];
+  const shoulder = [hip[0] + 7, hip[1] - 34], head = [shoulder[0] + 5, shoulder[1] - 15];
+  const leg = (ph, near) => {
+    const a = rad(32) * Math.sin(ph), k = rad(12 + 70 * (0.5 + 0.5 * Math.cos(ph)) ** 2);
+    const knee = toward(hip, 31, a), ankle = toward(knee, 30, a - k), toe = [ankle[0] + 11, ankle[1] + 1.5];
+    const f = col => near ? col : shade(col);
+    line(knee, ankle, 7, f(SKIN)); line(hip, knee, 9, f(SKIN));
+    line(hip, toward(hip, 12, a), 10, f(c.bottom)); line(ankle, toe, 6, f(c.shoe));
+  };
+  const arm = (ph, near) => {
+    const b = rad(-38) * Math.sin(ph), elbow = toward(shoulder, 21, b), hand = toward(elbow, 18, b + rad(95));
+    const f = col => near ? col : shade(col);
+    line(elbow, hand, 5.5, f(SKIN)); line(shoulder, elbow, 6.5, f(SKIN)); line(shoulder, toward(shoulder, 8, b), 8, f(c.shirt));
+  };
+  const poly = (pts, color) => { g.fillStyle = color; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(...P(p)) : g.moveTo(...P(p))); g.fill(); };
+  const circle = (p, r, color) => { g.fillStyle = color; g.beginPath(); g.arc(...P(p), r * scale, 0, 7); g.fill(); };
+  g.fillStyle = "rgba(90,78,120,.14)";                       // かげ
+  g.beginPath(); g.ellipse(cx + 4 * scale, ground, 20 * scale * (1 - 0.15 * Math.abs(Math.sin(phase))), 3.5 * scale, 0, 0, 7); g.fill();
+  arm(phase + Math.PI, false); leg(phase + Math.PI, false);  // 奥の腕・足
+  line(hip, shoulder, 16, c.shirt);                          // 体
+  line([hip[0] - 1, hip[1] - 2], [hip[0] + 1, hip[1] + 3], 14, c.bottom);
+  leg(phase, true);                                          // 前の足
+  const [hx, hy] = head;
+  line([shoulder[0] + 1, shoulder[1] - 2], [hx - 1, hy + 8], 5, SKIN);   // 首
+  if (kind === "girl") {                                     // ポニーテール（走るとゆれる）
+    const sway = 6 * Math.sin(phase * 2), r = [hx - 9, hy - 5];
+    poly([r, [r[0] - 9, r[1] + 2 + sway * 0.4], [r[0] - 15, r[1] + 10 + sway], [r[0] - 11, r[1] + 13 + sway], [r[0] - 4, r[1] + 6]], c.hair);
+    circle(r, 3, "#ff8fae");
+  }
+  circle(head, 11, FACE);
+  poly([[hx + 10, hy - 4], [hx + 4, hy - 11], [hx - 6, hy - 10], [hx - 11, hy - 3], [hx - 10, hy + 5],
+        [hx - 5, hy + (kind === "girl" ? 9 : 3)], [hx - 3, hy - 3], [hx + 6, hy - 4]], c.hair);
+  if (kind === "boy") poly([[hx - 10, hy - 4], [hx - 6, hy - 12], [hx + 6, hy - 12], [hx + 10, hy - 6], [hx + 17, hy - 5], [hx + 16, hy - 3]], c.shoe);
+  circle([hx - 2, hy + 1], 2.6, FACE);                       // 耳
+  circle([hx + 6, hy - 1], 1.5, EYE);                        // 目
+  g.fillStyle = CHEEK; g.beginPath(); g.ellipse(...P([hx + 5.2, hy + 3.8]), 2.3 * scale, 1.3 * scale, 0, 0, 7); g.fill();
+  line([hx + 7, hy + 5], [hx + 9.5, hy + 4.5], 1.4, EYE);   // 口
+  arm(phase, true);                                          // 前の腕
+}
+
+function animateRunners(now) {
+  const cv = $("runners");
+  if (cv && !$("login").hidden) {
+    const w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = w * dpr; cv.height = h * dpr; }
+    const g = cv.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    const k = Math.max(w / 400, h / 380), ox = (w - 400 * k) / 2, oy = h - 380 * k;   // 背景の絵と位置をそろえる
+    drawRunner(g, "girl", ox + 130 * k, oy + 358 * k, now / 1000, 1.15 * k);
+    drawRunner(g, "boy", ox + 250 * k, oy + 358 * k, now / 1000, 1.2 * k);
+  }
+  requestAnimationFrame(animateRunners);
+}
+requestAnimationFrame(animateRunners);
