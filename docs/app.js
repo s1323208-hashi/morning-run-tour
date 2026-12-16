@@ -15,12 +15,13 @@ const KM_PER_UNIT = 0.4, LAT0 = 35.7055, LON0 = 139.7225, KM_PER_LAT = 111.0;
 const KM_PER_LON = 111.32 * Math.cos(35.68 * Math.PI / 180);
 const fromLatLon = (lat, lon) => [(lon - LON0) * KM_PER_LON / KM_PER_UNIT, (LAT0 - lat) * KM_PER_LAT / KM_PER_UNIT];
 const SPOTS = PLACES.map(([name, lat, lon]) => [name, ...fromLatLon(lat, lon)]);
-const AREA_NAMES = [["皇居", 35.6845, 139.7535, "#5a965a"], ["隅田川", 35.6905, 139.7905, "#5f8cbe"], ["東京湾", 35.6555, 139.7775, "#5f8cbe"]];
+const AREA_NAMES = [["皇居", 35.6845, 139.7535, "#6aa884"], ["隅田川", 35.6905, 139.7905, "#6f9fd0"], ["東京湾", 35.6555, 139.7775, "#6f9fd0"]];
 
 const START_TARGET_KM = 17, TARGET_MIN = 2, TARGET_MAX = 30, JUST_KM = 1.0;
 const WEIGHT_KG = 60, START_PACE = 390, FASTEST = 180, SLOWEST = 600, PACE_STEP = 15;
-const C = { blue: "#007dff", greedy: "#ff8c00", purple: "#9650c8", lime: "#befa32", dark: "#101624",
-            gray: "#96a0b6", red: "#ff505a", judge: { good: "#befa32", short: "#78beff", over: "#ff505a" } };
+// パステルカラー（線や字は少し濃いめにして、見やすさも残す）
+const C = { blue: "#5b8ef0", greedy: "#ff9466", purple: "#b083e6", green: "#4fbf92", lime: "#fff1a6", dark: "#5a4e78",
+            gray: "#b9b1c9", red: "#f27e96", judge: { good: "#a6e8cb", short: "#b9ddfa", over: "#ffbcc8" } };
 
 // ---------- アルゴリズム ----------
 const distance = (a, b) => Math.hypot(a[1] - b[1], a[2] - b[2]);
@@ -327,7 +328,7 @@ function pageExplain() {
     `<button class="${st.sub === i ? "on" : ""}" data-act="sub" data-v="${i}">${t}</button>`).join("")}</div>`;
   if (st.sub === 0) {
     const tasks = [
-      ["A　道をさがす", "#28a55a", "スタートからゴールまでの道を見つける", "例）迷路、倉庫のロボット、避難の道",
+      ["A　道をさがす", C.green, "スタートからゴールまでの道を見つける", "例）迷路、倉庫のロボット、避難の道",
         [["幅優先探索", "どのマスも同じ時間で通れるとき。通るマスが一番少ない道"], ["ダイクストラ法", "場所によって時間がちがうとき。一番早く着く道"]]],
       ["B　回る順番を決める", C.blue, "いくつかの場所を全部回る順番を決める", "例）配達のルート、見回り、この朝ランツアー",
         [["全探索", "場所が少ない（8か所くらいまで）。全部ためすので必ず最短"], ["bitDP", "15か所くらいまでで、必ず最短がほしいとき"], ["貪欲法", "場所がもっと多いとき、すぐ答えがほしいとき"]]],
@@ -391,17 +392,17 @@ function drawBackground(w, h, dpr) {
   cv.width = w * dpr; cv.height = h * dpr;
   const g = cv.getContext("2d");
   g.scale(dpr, dpr);
-  g.fillStyle = "#eaecef"; g.fillRect(0, 0, w, h);
+  g.fillStyle = "#f8f4f1"; g.fillRect(0, 0, w, h);
   if (!mapData) return cv;
   const P = ([x, y]) => [(x - box.left) * s, (y - box.top) * s];
   const path = (pts, close) => { g.beginPath(); pts.forEach((p, i) => { const [x, y] = P(p); i ? g.lineTo(x, y) : g.moveTo(x, y); }); if (close) g.closePath(); };
   const k = s / 40;                // Python 版の線の太さ（1目もり=40px）に合わせる
   g.lineJoin = g.lineCap = "round";
-  g.fillStyle = "#c6e4be"; mapData.parks.forEach(p => { if (p.length > 2) { path(p, true); g.fill(); } });
-  g.fillStyle = "#a5cef0"; mapData.water.forEach(p => { if (p.length > 2) { path(p, true); g.fill(); } });
-  g.strokeStyle = "#a5cef0"; g.lineWidth = 3 * k; mapData.rivers.forEach(l => { path(l); g.stroke(); });
-  g.strokeStyle = "#bec0c6"; g.lineWidth = 2 * k; mapData.rail.forEach(l => { path(l); g.stroke(); });
-  const roads = [["#ffcd82", 6], ["#ffdea5", 5], ["#fff", 3], ["#fff", 2]];
+  g.fillStyle = "#d4efd8"; mapData.parks.forEach(p => { if (p.length > 2) { path(p, true); g.fill(); } });
+  g.fillStyle = "#c7e3f8"; mapData.water.forEach(p => { if (p.length > 2) { path(p, true); g.fill(); } });
+  g.strokeStyle = "#c7e3f8"; g.lineWidth = 3 * k; mapData.rivers.forEach(l => { path(l); g.stroke(); });
+  g.strokeStyle = "#d8d2e2"; g.lineWidth = 2 * k; mapData.rail.forEach(l => { path(l); g.stroke(); });
+  const roads = [["#ffd8c2", 6], ["#ffe6d6", 5], ["#fff", 3], ["#fff", 2]];
   for (const level of [3, 2, 1, 0]) {
     g.strokeStyle = roads[level][0]; g.lineWidth = roads[level][1] * k;
     mapData.roads[level].forEach(l => { path(l); g.stroke(); });

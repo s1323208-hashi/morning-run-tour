@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#101624">
+<meta name="theme-color" content="#ffd3df">
 <title>朝ランツアー</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,32 +12,64 @@
   <!-- ログイン画面 -->
   <section id="login">
     <div class="sky">
-      <svg viewBox="0 0 400 380" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-        <circle cx="290" cy="200" r="70" fill="#3c3c64"/>
-        <circle cx="290" cy="200" r="58" fill="#6e5064"/>
-        <circle cx="290" cy="200" r="46" fill="#ff9646"/>
-        <g fill="#1c2642">
-          <rect x="0" y="240" width="40" height="140"/><rect x="36" y="210" width="30" height="170"/>
-          <rect x="150" y="230" width="46" height="150"/><rect x="192" y="190" width="26" height="190"/>
-          <rect x="224" y="246" width="40" height="134"/><rect x="262" y="216" width="34" height="164"/>
-          <rect x="300" y="234" width="44" height="146"/><rect x="340" y="200" width="26" height="180"/>
-          <rect x="362" y="228" width="40" height="152"/>
-        </g>
-        <g stroke="#eb5a46" stroke-linecap="round">
-          <line x1="104" y1="130" x2="104" y2="160" stroke-width="3"/>
-          <line x1="104" y1="158" x2="82" y2="300" stroke-width="5"/>
-          <line x1="104" y1="158" x2="126" y2="300" stroke-width="5"/>
-          <line x1="95" y1="215" x2="113" y2="215" stroke-width="4"/>
-          <line x1="89" y1="250" x2="119" y2="250" stroke-width="4"/>
-          <line x1="84" y1="282" x2="124" y2="282" stroke-width="4"/>
-        </g>
-        <polyline points="20,344 90,322 160,350 240,318 310,342 382,322" fill="none" stroke="#befa32"
-                  stroke-width="4" stroke-dasharray="10 7"/>
-        <g fill="#fff" stroke="#befa32" stroke-width="2">
-          <circle cx="90" cy="322" r="6"/><circle cx="160" cy="350" r="6"/>
-          <circle cx="240" cy="318" r="6"/><circle cx="310" cy="342" r="6"/>
-        </g>
-      </svg>
+      <div class="scene">
+        <svg class="city" viewBox="0 0 400 380" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+          <circle cx="300" cy="120" r="62" fill="#fff4c9" opacity=".7"/>
+          <circle cx="300" cy="120" r="44" fill="#ffe08f"/>
+          <g fill="#e9defa"><rect x="0" y="230" width="44" height="150" rx="6"/><rect x="40" y="196" width="34" height="184" rx="6"/>
+            <rect x="150" y="214" width="50" height="166" rx="6"/><rect x="196" y="178" width="30" height="202" rx="6"/>
+            <rect x="230" y="238" width="44" height="142" rx="6"/><rect x="270" y="206" width="38" height="174" rx="6"/>
+            <rect x="312" y="226" width="46" height="154" rx="6"/><rect x="352" y="190" width="48" height="190" rx="6"/></g>
+          <g fill="#fff" opacity=".7"><rect x="50" y="212" width="6" height="8" rx="2"/><rect x="60" y="212" width="6" height="8" rx="2"/>
+            <rect x="162" y="230" width="6" height="8" rx="2"/><rect x="176" y="230" width="6" height="8" rx="2"/>
+            <rect x="282" y="222" width="6" height="8" rx="2"/><rect x="294" y="222" width="6" height="8" rx="2"/>
+            <rect x="364" y="206" width="6" height="8" rx="2"/><rect x="378" y="206" width="6" height="8" rx="2"/></g>
+          <g stroke="#ff9eb3" stroke-linecap="round">
+            <line x1="108" y1="96" x2="108" y2="128" stroke-width="3"/><line x1="108" y1="126" x2="86" y2="290" stroke-width="5"/>
+            <line x1="108" y1="126" x2="130" y2="290" stroke-width="5"/><line x1="99" y1="190" x2="117" y2="190" stroke-width="4"/>
+            <line x1="93" y1="232" x2="123" y2="232" stroke-width="4"/><line x1="89" y1="268" x2="127" y2="268" stroke-width="4"/></g>
+          <rect x="0" y="330" width="400" height="60" fill="#c9eedc"/>
+          <line class="ground" x1="-20" y1="348" x2="420" y2="348" stroke="#fff" stroke-width="5" stroke-dasharray="10 7" stroke-linecap="round"/>
+        </svg>
+        <svg class="cloud" style="top:12%;width:90px" viewBox="0 0 90 40"><path d="M15 36 a14 14 0 0 1 4-27 a18 18 0 0 1 33-2 a14 14 0 0 1 24 12 a10 10 0 0 1-2 17z"/></svg>
+        <svg class="cloud c2" style="top:30%;width:64px" viewBox="0 0 90 40"><path d="M15 36 a14 14 0 0 1 4-27 a18 18 0 0 1 33-2 a14 14 0 0 1 24 12 a10 10 0 0 1-2 17z"/></svg>
+        <div class="runners">
+        <svg viewBox="0 0 100 150" aria-hidden="true"><g class="runner girl">
+          <ellipse class="shadow" cx="50" cy="145" rx="22" ry="4" fill="#5a4e78" opacity=".12"/>
+          <g class="limb arm back"><path d="M50 74 L50 95" stroke="#ffe1cf" stroke-width="8" stroke-linecap="round"/></g>
+          <g class="limb leg back"><path d="M50 100 L50 131" stroke="#ffe1cf" stroke-width="9" stroke-linecap="round"/><ellipse cx="55" cy="136" rx="9" ry="5.5" fill="#ff9fb8"/></g>
+          <g class="tail"><ellipse cx="22" cy="34" rx="9" ry="15" fill="#9a6650" transform="rotate(-35 22 34)"/></g>
+          <rect x="35" y="64" width="30" height="32" rx="13" fill="#ffb6c9"/>
+          <path d="M35 90 h30 l3 14 h-36 z" fill="#cdbdf6"/>
+          <g class="limb leg front"><path d="M50 100 L50 131" stroke="#ffe1cf" stroke-width="9" stroke-linecap="round"/><ellipse cx="55" cy="136" rx="9" ry="5.5" fill="#ff9fb8"/></g>
+          <g class="limb arm front"><path d="M50 74 L50 95" stroke="#ffe1cf" stroke-width="8" stroke-linecap="round"/><circle cx="50" cy="96" r="4.5" fill="#ffe1cf"/></g>
+          <circle cx="51" cy="38" r="26" fill="#9a6650"/>
+          <circle cx="53" cy="42" r="22" fill="#ffe6d6"/>
+          <path d="M30 40 Q34 14 58 16 Q76 20 76 40 Q66 28 52 30 Q40 31 30 40z" fill="#9a6650"/><path d="M26 22 l9 5 l-9 6z M44 27 l-9 -5 l0 11z" fill="#ff8fae"/><circle cx="35" cy="27" r="3" fill="#ff8fae"/>
+          <ellipse cx="46" cy="45" rx="2.8" ry="3.6" fill="#4a4063"/><ellipse cx="61" cy="45" rx="2.8" ry="3.6" fill="#4a4063"/>
+          <circle cx="47" cy="43.5" r="1" fill="#fff"/><circle cx="62" cy="43.5" r="1" fill="#fff"/>
+          <ellipse cx="40" cy="53" rx="4.5" ry="2.6" fill="#ffadc2" opacity=".85"/><ellipse cx="67" cy="53" rx="4.5" ry="2.6" fill="#ffadc2" opacity=".85"/>
+          <path d="M50 54 Q53.5 58.5 57 54" stroke="#4a4063" stroke-width="2" fill="none" stroke-linecap="round"/>
+        </g></svg>
+        <svg viewBox="0 0 100 150" aria-hidden="true"><g class="runner boy">
+          <ellipse class="shadow" cx="50" cy="145" rx="22" ry="4" fill="#5a4e78" opacity=".12"/>
+          <g class="limb arm back"><path d="M50 74 L50 95" stroke="#ffe1cf" stroke-width="8" stroke-linecap="round"/></g>
+          <g class="limb leg back"><path d="M50 100 L50 131" stroke="#ffe1cf" stroke-width="9" stroke-linecap="round"/><ellipse cx="55" cy="136" rx="9" ry="5.5" fill="#8fb6f3"/></g>
+          
+          <rect x="35" y="64" width="30" height="32" rx="13" fill="#a8e4cf"/>
+          <path d="M35 90 h30 l3 14 h-36 z" fill="#a9cbf4"/>
+          <g class="limb leg front"><path d="M50 100 L50 131" stroke="#ffe1cf" stroke-width="9" stroke-linecap="round"/><ellipse cx="55" cy="136" rx="9" ry="5.5" fill="#8fb6f3"/></g>
+          <g class="limb arm front"><path d="M50 74 L50 95" stroke="#ffe1cf" stroke-width="8" stroke-linecap="round"/><circle cx="50" cy="96" r="4.5" fill="#ffe1cf"/></g>
+          <circle cx="51" cy="38" r="26" fill="#6e4c3c"/>
+          <circle cx="53" cy="42" r="22" fill="#ffe6d6"/>
+          <path d="M29 40 Q30 16 52 14 Q72 14 77 36 L70 30 L66 34 L60 28 L54 32 L48 27 L42 32 L36 29z" fill="#6e4c3c"/><path d="M27 26 Q50 2 78 24 L80 30 Q52 16 26 32z" fill="#8fb6f3"/>
+          <ellipse cx="46" cy="45" rx="2.8" ry="3.6" fill="#4a4063"/><ellipse cx="61" cy="45" rx="2.8" ry="3.6" fill="#4a4063"/>
+          <circle cx="47" cy="43.5" r="1" fill="#fff"/><circle cx="62" cy="43.5" r="1" fill="#fff"/>
+          <ellipse cx="40" cy="53" rx="4.5" ry="2.6" fill="#ffadc2" opacity=".85"/><ellipse cx="67" cy="53" rx="4.5" ry="2.6" fill="#ffadc2" opacity=".85"/>
+          <path d="M50 54 Q53.5 58.5 57 54" stroke="#4a4063" stroke-width="2" fill="none" stroke-linecap="round"/>
+        </g></svg>
+        </div>
+      </div>
       <h1 class="hero">朝ランツアー</h1>
       <p class="hero-sub">東京の名所をめぐる、朝ランのコースプランナー</p>
     </div>
