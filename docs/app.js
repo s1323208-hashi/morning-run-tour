@@ -184,10 +184,54 @@ function countText(n) {
 const paceText = p => `${Math.floor(p / 60)}'${String(p % 60).padStart(2, "0")}"`;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
+// ---------- チュートリアル ----------
+// 順番に出す説明 [見出し, 文]（Python 版と同じ）
+const TOUR = [["コース", "これは観光客や朝ランをする人が、\n名所を全部回る一番短いコースをさがすときに使う作品です。"],
+  ["コース", "地図のプラスをクリックしてみると、\n名所が増えてコースの線が変わります。"],
+  ["コード（game.py の103行目）", "計算しているのは、103行目の bit_dp です。\n名所のリストを渡すと、回る順番が番号で返ります。"],
+  ["比べる →「3か所の例」", "例えば近い所から回る貪欲法は12.1km、bitDP は10.2kmです。だから、近い所から順に回るだけでは、一番短くならないことがあります。"]];
+const CODE_LINE = 103;               // game.py の bit_dp をそのまま写したもの（行番号も同じ）
+const CODE = `def bit_dp(spots):
+    """bitDP（第10回）: 回った地点の集合といまいる地点ごとに、いちばん短い長さだけを表に残す。"""
+    n = len(spots)
+    full = (1 << n) - 1
+    table = [[math.inf] * n for _ in range(1 << n)]
+    came_from = [[-1] * n for _ in range(1 << n)]
+    table[1][0] = 0
+    for visited in range(1 << n):
+        for here in range(n):
+            if table[visited][here] == math.inf:
+                continue
+            for nxt in range(n):
+                if visited & (1 << nxt):
+                    continue
+                new = table[visited][here] + distance(spots[here], spots[nxt])
+                after = visited | (1 << nxt)
+                if new < table[after][nxt]:
+                    table[after][nxt] = new
+                    came_from[after][nxt] = here
+    last = min(range(n), key=lambda j: table[full][j] + distance(spots[j], spots[0]))
+    return trace_back(came_from, full, last) + [0]`;
+
+function tourPanel() {
+  const n = st.tour, last = n === TOUR.length - 1;
+  return `<div class="tour-text"><small>${n + 1} / ${TOUR.length}　${TOUR[n][0]}</small><p>${TOUR[n][1]}</p></div>
+    <div class="tour-btns">${last ? "" : '<button class="quit" data-act="tour" data-v="-1">やめる（Esc）</button>'}
+      ${n ? `<button class="back" data-act="tour" data-v="${n - 1}">戻る</button>` : ""}<button class="next" data-act="tour" data-v="${last ? -1 : n + 1}">${last ? "おわり" : "次へ"}</button></div>`;
+}
+
+function pageCode() {
+  const lines = CODE.split("\n");
+  return `<div class="code-page"><div class="card code">${lines.map((l, i) =>
+    `<div class="${i === 0 || i === lines.length - 1 ? "hot" : ""}"><i>${CODE_LINE + i}</i><span>${esc(l)}</span></div>`).join("")}</div>
+    <div><div class="card pad"><b class="bd">渡すもの：名所のリスト</b><ol start="0">${chosenSpots(st.chosen).map(s => `<li>${s[0]}</li>`).join("")}</ol></div>
+    <div class="card pad"><b class="bd">返るもの：回る順番の番号</b><p>${st.results["2"].route.join(" → ")}</p></div></div></div>`;
+}
+
 // ---------- 画面 ----------
 const EXAMPLE = [0, 3, 4, 11];     // 説明用の3か所: 東京タワー・築地本願寺・清洲橋（貪欲法だと遠回りになる）
 const firstState = () => ({ name: "", chosen: new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]), pace: START_PACE, target: START_TARGET_KM,
-             page: 0, sub: 0, why: 0, race: null, results: startResults });
+             page: 0, sub: 0, why: 0, race: null, tour: null, results: startResults });
 const startResults = compare(chosenSpots(new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])));
 const st = { ...firstState(), rows: null, scale: null };
 let mapData = null;
@@ -321,7 +365,7 @@ function pageExplain() {
       <div class="why-text">${WHYS[st.why][1]}</div>`;
   }
   const ops = [["地図の丸・名所のボタン", "行きたい名所を選ぶ・やめる"], ["−／＋", "距離を1km、ペースを15秒ずつ変える"], ["おまかせ", "走りたい距離に合わせて名所を選ぶ"],
-    ["全部外す", "東京駅だけにもどす"], ["走らせる", "2つのコースを同じ速さで走って比べる"], ["キーボード", "1〜5 でページ、← → で距離、↑ ↓ でペース、R で最初に戻す"]];
+    ["全部外す", "東京駅だけにもどす"], ["走らせる", "2つのコースを同じ速さで走って比べる"], ["キーボード", "1〜5 でページ、← → で距離、↑ ↓ でペース、R で最初に戻す、T でチュートリアル"]];
   return seg + `<div class="card pad">観光客と朝ランで東京の名所を回るための、一番短いコースを作るアプリ。</div>
     <h2 class="sec">使っているやり方</h2><div class="three">
     <div class="card task" style="border-top-color:${C.blue}"><h3 class="bd">bitDP<small>（第10回）</small></h3>とちゅうの一番短い距離をメモして、同じ計算をくり返さない。必ず一番短い。<p class="use"><b class="bd">この作品では</b><br>地図の青いコースを作っている。</p></div>
@@ -342,10 +386,13 @@ function render(keepScroll = true) {
   const focus = document.activeElement?.dataset?.act ? [document.activeElement.dataset.act, document.activeElement.dataset.v] : null;
   $("page-title").textContent = title; $("page-what").textContent = what;
   $("page-how").textContent = how; $("page-how").hidden = !how;
+  const touring = st.tour !== null, code = st.tour === 2;
+  $("tour").hidden = !touring; $("page-head").hidden = touring;
+  if (touring) $("tour").innerHTML = tourPanel();
   $("avatar").textContent = [...st.name][0]; $("who").textContent = st.name + "さん";
-  content.innerHTML = PAGES[st.page]();
+  content.innerHTML = code ? pageCode() : PAGES[st.page]();
   $("tabs").innerHTML = TABS.map(([label, , , , icon], i) =>
-    `<button class="${i === st.page ? "on" : ""}" ${i === st.page ? 'aria-current="page"' : ""} data-act="page" data-v="${i}"><svg viewBox="0 0 24 24">${icon}</svg>${label}</button>`).join("");
+    `<button class="${i === st.page && !code ? "on" : ""}" ${i === st.page && !code ? 'aria-current="page"' : ""} data-act="page" data-v="${i}"><svg viewBox="0 0 24 24">${icon}</svg>${label}</button>`).join("");
   content.scrollTop = keepScroll ? y : 0;
   if (focus) document.querySelector(`#main [data-act="${focus[0]}"]${focus[1] === undefined ? "" : `[data-v="${focus[1]}"]`}`)?.focus({ preventScroll: true });   // キーボードで続けて押せるように
   drawMap();
@@ -430,6 +477,7 @@ function drawOneMap(cv) {
   SPOTS.forEach((sp, i) => {
     const [x, y] = P(sp), on = st.chosen.has(i);
     if (!on && !course) return;
+    if (!on && st.tour === 1) { g.beginPath(); g.arc(x, y, R0 + 7, 0, 7); g.fillStyle = C.greedy; g.fill(); }      // チュートリアルの2番目: 「＋」を目立たせる
     g.beginPath(); g.arc(x, y, (i === 0 ? R0 + 2 : R0) + 2, 0, 7); g.fillStyle = "#fffdf8"; g.fill();
     g.beginPath(); g.arc(x, y, i === 0 ? R0 + 2 : on ? R0 : R0 - 1, 0, 7);
     if (on) { g.fillStyle = i === 0 ? C.dark : key === "1" ? C.greedyInk : C.blueInk; g.fill(); } else { g.strokeStyle = C.gray; g.lineWidth = 2; g.stroke(); }
@@ -499,8 +547,16 @@ function act(kind, v) {
     if (kind === "toggle") { st.chosen.has(v) ? st.chosen.delete(v) : st.chosen.add(v); }
     else st.chosen = kind === "auto" ? autoPick(st.target) : new Set(kind === "example" ? EXAMPLE : [0]);
     st.results = compare(chosenSpots(st.chosen));
+  } else if (kind === "tour") {      // チュートリアル。-1 ならおわり
+    const before = st.tour;
+    st.tour = v < 0 ? null : v; st.page = v === 3 ? 1 : 0;
+    if (v <= 0 || v === 3 || before === 3) {      // 台本の数字と同じになるように、名所をそろえる
+      st.chosen = v === 3 ? new Set(EXAMPLE) : firstState().chosen;
+      st.results = compare(chosenSpots(st.chosen));
+    }
+    render(false); $("tour").querySelector(".next")?.focus({ preventScroll: true }); return;
   } else if (kind === "page") {
-    st.page = v; render(false);
+    st.page = v; st.tour = null; render(false);
     if (v === 2 && !st.rows) return busy("名所の数を変えて計算中…", () => { st.rows = compareSizes(); });
     if (v === 3 && !st.scale) return busy("2倍・3倍で計算中…", () => { st.scale = scaleTest(); });
     return;
@@ -525,7 +581,17 @@ document.addEventListener("click", ev => {
 $("login-form").addEventListener("submit", ev => { ev.preventDefault(); act("login"); });
 document.addEventListener("keydown", ev => {      // キーボードの操作（Python 版と同じ）
   if ($("main").hidden || ev.metaKey || ev.ctrlKey || ev.altKey) return;
-  const keys = { ArrowLeft: ["target", -1], ArrowRight: ["target", 1], ArrowUp: ["pace", -PACE_STEP], ArrowDown: ["pace", PACE_STEP], a: ["auto"], c: ["clear"], r: ["reset"] };
+  const keys = { ArrowLeft: ["target", -1], ArrowRight: ["target", 1], ArrowUp: ["pace", -PACE_STEP], ArrowDown: ["pace", PACE_STEP], a: ["auto"], c: ["clear"], r: ["reset"], t: ["tour", 0] };
+  const n = st.tour;
+  if (n !== null) {                 // チュートリアル中
+    if (ev.key === "Escape") return act("tour", -1);
+    if (["Enter", " ", "ArrowRight"].includes(ev.key)) {
+      if (ev.key !== "ArrowRight" && ev.target.closest("button")) return;       // ボタンを選んでいるときは、そのボタンを押す
+      ev.preventDefault(); return act("tour", n + 1 < TOUR.length ? n + 1 : -1);
+    }
+    if (ev.key === "ArrowLeft") { ev.preventDefault(); return act("tour", Math.max(0, n - 1)); }
+    if (["ArrowUp", "ArrowDown", "a", "c"].includes(ev.key)) return;
+  }
   const todo = keys[ev.key] || (/^[1-5]$/.test(ev.key) ? ["page", Number(ev.key) - 1] : null);
   if (todo) { ev.preventDefault(); act(...todo); }
 });

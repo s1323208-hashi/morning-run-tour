@@ -10,7 +10,7 @@
 #   左のメニュー / 1〜5 : コース・比べる・グラフ・2倍3倍・説明 を切り替える
 #   −／＋（← →）       : 走りたい距離を 1km ずつ    −／＋（↑ ↓）: ペースを15秒ずつ
 #   おまかせ（A）       : 目標の距離に収まるように、名所を自動で選ぶ    全部外す（C）
-#   走らせる（スペース）: 比べるページで、2人が2つのコースを同じ速さで走る    R : 最初に戻す    Esc を2回 : 終わる
+#   走らせる（スペース）: 比べるページで、2人が2つのコースを同じ速さで走る    R : 最初に戻す    T : チュートリアル    Esc を2回 : 終わる
 import ctypes
 import glob
 import json
@@ -727,6 +727,8 @@ def draw_map(pen, st, x, y, w, h, key, course=True, busy=False):
         if not on and not course:
             continue
         radius = 13 if i == 0 else 12 if course else 11
+        if not on and st["tour"] == 1:          # チュートリアルの2番目: 「＋」を目立たせる
+            pen.circle(px, py, radius + 7, ORANGE, WHITE)
         if on:
             pen.circle(px, py, radius + 2, DARK if i == 0 else BLUE_INK if key == "2" else ORANGE_INK, WHITE)
         else:
@@ -1000,7 +1002,7 @@ WHYS = [("回る順番を決めたい", "東京駅を出て、名所を全部回
         ("貪欲法と比べた理由", "「次は一番近い所へ」は、人が地図を見て決めるときのやり方に近いから。"),
         ("ほかを使わない理由", "幅優先探索とダイクストラ法は、2つの場所をつなぐ道をさがすやり方。回る順番は決められない。")]
 OPS = [("地図の丸・名所のボタン", "行きたい名所を選ぶ・やめる"), ("−／＋（矢印キー）", "← → で距離、↑ ↓ でペース"), ("おまかせ（A キー）", "距離に合わせて名所を選ぶ"),
-       ("全部外す（C キー）", "東京駅だけにもどす"), ("走らせる（スペース）", "2つのコースを同じ速さで走る"), ("1〜5 キー / R キー", "ページを変える / 最初に戻す")]
+       ("全部外す（C キー）", "東京駅だけにもどす"), ("走らせる（スペース）", "2つのコースを同じ速さで走る"), ("1〜5 / R / T キー", "ページ / 最初に戻す / チュートリアル")]
 
 
 def page_explain(pen, st, busy):
@@ -1070,6 +1072,64 @@ def page_explain(pen, st, busy):
 PAGE_FUNCS = [page_course, page_compare, page_graph, page_scale, page_explain]
 
 
+# ---------- チュートリアル ----------
+# ★ チュートリアルで順番に出す説明 (見出し, 文)。文を変えたいときは、ここを書きかえる
+TOUR = [("コース", "これは観光客や朝ランをする人が、\n名所を全部回る一番短いコースをさがすときに使う作品です。"),
+        ("コース", "地図のプラスをクリックしてみると、\n名所が増えてコースの線が変わります。"),
+        (f"コード（game.py の{line_of(bit_dp)}行目）", f"計算しているのは、{line_of(bit_dp)}行目の bit_dp です。\n名所のリストを渡すと、回る順番が番号で返ります。"),
+        ("比べる →「3か所の例」", "例えば近い所から回る貪欲法は12.1km、bitDP は10.2kmです。だから、近い所から順に回るだけでは、一番短くならないことがあります。")]
+
+
+def draw_tour(pen, st):
+    """題名の所に、いまの説明と「戻る・次へ・やめる」を出す。地図や表はかくさない。"""
+    n = st["tour"]
+    head, text = TOUR[n]
+    pen.box(X0, 6, PAGE_W, 80, INK, 10)
+    pen.text(X0 + 20, 21, f"{n + 1} / {len(TOUR)}　{head}", 13, LEMON)
+    y = 43
+    for line in text.split("\n"):
+        y = pen.para(X0 + 20, y, line, 17, PAGE_W - 262, CREAM, gap=25)
+    x, buttons = X0 + PAGE_W - 222, []
+    if n:
+        pen.box(x, 32, 72, 40, INK, 20, LATTE, 2)
+        pen.text(x + 36, 52, "戻る", 15, CREAM, "c")
+        buttons.append((pygame.Rect(x, 32, 72, 40), ("tour", n - 1)))
+    last = n == len(TOUR) - 1
+    pen.box(x + 82, 32, 126, 40, CREAM, 20)
+    pen.text(x + 145, 52, "おわり" if last else "次へ", 16, INK, "c")
+    buttons.append((pygame.Rect(x + 82, 32, 126, 40), ("tour", None if last else n + 1)))
+    if not last:
+        pen.text(X0 + PAGE_W - 14, 20, "やめる（Esc）", 13, LATTE, "r")
+        buttons.append((pygame.Rect(X0 + PAGE_W - 112, 8, 106, 23), ("tour", None)))
+    return buttons
+
+
+def page_code(pen, st, busy):
+    """チュートリアルの3番目: bit_dp の本物のコードと、いまのコースで渡すもの・返るもの。"""
+    import inspect                              # 上に書くと bit_dp の行番号がずれるので、ここで読みこむ
+    lines, first = inspect.getsourcelines(bit_dp)
+    w, gap = 690, (PAGE_H - 24) / len(lines)
+    pen.card(X0, Y0, w, PAGE_H)
+    for i, line in enumerate(lines):
+        y, code = Y0 + 12 + (i + 0.5) * gap, line.strip()
+        if i in (0, len(lines) - 1):            # 渡す所と返す所に色をつける
+            pen.box(X0 + 6, y - gap / 2, w - 12, gap, PALE, 5)
+        pen.text(X0 + 42, y, str(first + i), 13, SUB, "r")
+        pen.text(X0 + 56 + (len(line) - len(line.lstrip())) * 6, y, code, 12 if code.startswith('"""') else 13, SUB if code.startswith('"""') else INK)
+    x, w2, spots = X0 + w + 14, PAGE_W - w - 14, chosen_spots(st["chosen"])
+    h = PAGE_H - 164
+    pen.card(x, Y0, w2, h)
+    pen.text(x + 16, Y0 + 22, "渡すもの：名所のリスト", 15, BLUE_INK)
+    for i, spot in enumerate(spots):
+        y = Y0 + 50 + i * (h - 62) / MAX_SPOTS
+        pen.text(x + 38, y, str(i), 13, BLUE_INK, "r")
+        pen.text(x + 50, y, spot[0], 13)
+    pen.card(x, Y0 + h + 14, w2, 150)
+    pen.text(x + 16, Y0 + h + 36, "返るもの：回る順番の番号", 15, BLUE_INK)
+    pen.para(x + 16, Y0 + h + 64, " → ".join(map(str, st["results"]["2"]["route"])), 15, w2 - 30, gap=25)
+    return []
+
+
 # ---------- 画面全体 ----------
 def tab_icon(pen, i, x, y, ink, back):
     """メニューの小さい絵。"""
@@ -1100,19 +1160,25 @@ def draw(pen, st, busy=""):
     """いまの画面を描き、クリックできる所の一覧 [(四角, やること)] を返す。"""
     if st["screen"] == "login":
         return draw_login(pen, st)
-    page = st["page"]
+    page, tour = st["page"], st["tour"]
+    code = tour == 2                            # コードを見せているとき
     pen.surf.fill(BG)
     pen.box(0, 0, SIDE, H, INK, 0)       # 左のメニュー
     pen.text(22, 38, "朝ランツアー", 21, CREAM, heavy=True)
     buttons = []
     for i, tab in enumerate(TABS):
         y = 70 + i * 54
-        if i == page:
+        on = i == page and not code
+        if on:
             pen.box(14, y, SIDE - 28, 48, CREAM, 8)
-        ink, back = (INK, CREAM) if i == page else (CREAM, INK)
+        ink, back = (INK, CREAM) if on else (CREAM, INK)
         tab_icon(pen, i, 39, y + 24, ink, back)
         pen.text(62, y + 24, tab[0], 16, ink)
         buttons.append((pygame.Rect(14, y, SIDE - 28, 48), ("page", i)))
+    pen.box(14, 366, SIDE - 28, 46, LEMON, 23)
+    pen.poly([(30, 381), (30, 397), (43, 389)], INK)
+    pen.text(51, 389, "チュートリアル", 15, INK)
+    buttons.append((pygame.Rect(14, 366, SIDE - 28, 46), ("tour", 0)))
     pen.circle(38, H - 62, 18, CREAM)
     pen.text(38, H - 62, st["name"][:1], 16, INK, "c")
     name = st["name"] + "さん"
@@ -1120,13 +1186,16 @@ def draw(pen, st, busy=""):
     pen.text(66, H - 34, "最初に戻す（R）", 13, LATTE)
     buttons.append((pygame.Rect(58, H - 46, 118, 26), ("reset",)))
     _, title, what, how = TABS[page]
-    pen.text(X0, 37, title, 28, heavy=True)
-    pen.text(X0, 68, what, 15, SUB)
-    if how:                                     # 操作の説明
+    if tour is not None:
+        buttons += draw_tour(pen, st)
+    else:
+        pen.text(X0, 37, title, 28, heavy=True)
+        pen.text(X0, 68, what, 15, SUB)
+    if how and tour is None:                                     # 操作の説明
         w = pen.width(how, 14) + 28
         pen.box(W - 24 - w, 44, w, 34, SOFT, 6)
         pen.text(W - 24 - w / 2, 61, how, 14, INK, "c")
-    buttons += PAGE_FUNCS[page](pen, st, "" if busy == ESC_NOTE else busy)
+    buttons += (page_code if code else PAGE_FUNCS[page])(pen, st, "" if busy == ESC_NOTE else busy)
     if busy:                                    # 計算中のおしらせ
         pen.box(W / 2 - 60, H / 2 - 44, 330, 88, WHITE, 10, SAND, 3)
         pen.text(W / 2 + 105, H / 2, busy, 18, INK, "c")
@@ -1190,7 +1259,7 @@ EXAMPLE = {0, 3, 4, 11}                         # ★ 説明用の3か所: 東�
 def new_state():
     st = {"screen": "login", "name": "", "name_in": "", "typing": "", "chosen": set(START_CHOSEN) | {0},
           "pace": START_PACE, "target": START_TARGET_KM, "page": 0, "sub": 0, "why": 0, "open": set(), "race": None,
-          "rows": None, "scale": None}
+          "rows": None, "scale": None, "tour": None}      # tour: チュートリアルの何番目か
     st["results"] = compare(chosen_spots(st["chosen"]))
     return st
 
@@ -1232,8 +1301,14 @@ def do(st, action, show):
     elif kind == "reset":                       # 最初に戻す（測ったグラフの数だけは、そのまま使う）
         st.update({key: value for key, value in new_state().items() if key not in ("rows", "scale", "t")})
         pygame.key.start_text_input()
+    elif kind == "tour":                        # チュートリアル。None ならおわり
+        before, st["tour"] = st["tour"], action[1]
+        st["page"] = 1 if st["tour"] == 3 else 0
+        chosen = set(EXAMPLE) if st["tour"] == 3 else set(START_CHOSEN) | {0}
+        if st["tour"] in (0, 3, None) or before == 3:   # 台本の数字と同じになるように、名所をそろえる
+            st["chosen"], st["results"] = chosen, compare(chosen_spots(chosen))
     elif kind == "page":
-        st["page"] = action[1]
+        st["page"], st["tour"] = action[1], None
         if st["page"] == 2 and st["rows"] is None:      # 1回目だけ測る（15か所は少し時間がかかる）
             show("名所の数を変えて計算中…")
             st["rows"] = measured("rows", compare_sizes)
@@ -1271,7 +1346,15 @@ def key_action(st, event):
         if event.key == pygame.K_BACKSPACE and not st["typing"]:
             st["name_in"] = st["name_in"][:-1]
         return ("login",) if event.key == pygame.K_RETURN and not st["typing"] else None
-    keys = {pygame.K_LEFT: ("target", -1), pygame.K_RIGHT: ("target", 1), pygame.K_UP: ("pace", -PACE_STEP), pygame.K_DOWN: ("pace", PACE_STEP),
+    n = st["tour"]
+    if n is not None:                           # チュートリアル中
+        if event.key in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_RIGHT):
+            return ("tour", n + 1 if n + 1 < len(TOUR) else None)
+        if event.key in (pygame.K_LEFT, pygame.K_BACKSPACE):
+            return ("tour", max(0, n - 1))
+        if event.key in (pygame.K_UP, pygame.K_DOWN, pygame.K_a, pygame.K_c):
+            return None
+    keys = {pygame.K_t: ("tour", 0), pygame.K_LEFT: ("target", -1), pygame.K_RIGHT: ("target", 1), pygame.K_UP: ("pace", -PACE_STEP), pygame.K_DOWN: ("pace", PACE_STEP),
             pygame.K_a: ("auto",), pygame.K_c: ("clear",), pygame.K_r: ("reset",), **{pygame.K_1 + i: ("page", i) for i in range(len(TABS))}}
     if event.key == pygame.K_SPACE and st["page"] == 1:
         return ("race",)
@@ -1330,6 +1413,10 @@ def main():
                 return
             if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                 if st["typing"]:                # 日本語の変換をやめる Esc
+                    continue
+                if st["tour"] is not None:      # チュートリアルをやめる Esc
+                    do(st, ("tour", None), show)
+                    buttons = show()
                     continue
                 if time.perf_counter() - esc < 2:
                     pygame.quit()

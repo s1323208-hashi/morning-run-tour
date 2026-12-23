@@ -36,10 +36,13 @@
   <aside>
     <div class="logo">朝ランツアー</div>
     <nav id="tabs"></nav>
+    <button class="tour-start" data-act="tour" data-v="0">▶ チュートリアル</button>
     <div class="me"><span id="avatar"></span><span id="who"></span><button data-act="reset">最初に戻す（R）</button></div>
   </aside>
   <div class="body">
-    <header><div><h1 id="page-title"></h1><p id="page-what"></p></div><p id="page-how"></p></header>
+    <div id="tour" role="region" aria-label="チュートリアル" aria-live="polite" hidden></div>
+    <header id="page-head"><div><h1 id="page-title"></h1><p id="page-what"></p></div><p id="page-how"></p>
+      <button class="tour-start small" data-act="tour" data-v="0">▶ チュートリアル</button></header>
     <main id="content"></main>
   </div>
 </section>

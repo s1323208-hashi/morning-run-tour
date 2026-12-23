@@ -173,3 +173,22 @@ details { margin-top: 10px; font-size: 14px; } summary { cursor: pointer; color:
   .versus, .charts, .three, .ops { grid-template-columns: 1fr; height: auto; } .meters { flex-direction: column; } .chart { height: 320px; } .whys { grid-template-columns: 1fr 1fr; }
 }
 .task .use { margin: 10px 0 0; }
+
+/* ---------- チュートリアル ---------- */
+.tour-start { margin-top: 26px; min-height: 46px; border-radius: 23px; background: var(--lemon); color: var(--ink); white-space: nowrap; }
+.tour-start:hover { filter: brightness(1.05); } .tour-start.small { display: none; }
+#tour { margin: 6px 24px 8px; min-height: 80px; padding: 8px 14px 8px 20px; border-radius: 10px; background: var(--ink); color: var(--cream); display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+#tour small { color: var(--lemon); } #tour p { font-size: 17px; line-height: 1.5; white-space: pre-line; }
+.tour-btns { display: flex; gap: 10px; align-items: center; flex: none; }
+.tour-btns button { min-height: 42px; border-radius: 21px; }
+.tour-btns .next { background: var(--cream); color: var(--ink); width: 126px; } .tour-btns .back { border: 2px solid #c8b9a5; padding: 0 18px; } .tour-btns .quit { font-size: 13px; color: #c8b9a5; }
+.code-page { display: grid; grid-template-columns: minmax(0, 1fr) 264px; gap: 14px; }
+.code { padding: 10px 6px; overflow-x: auto; font: 13px/1.85 Menlo, Consolas, "Hiragino Sans", Meiryo, monospace; }
+.code div { display: flex; border-radius: 5px; min-width: max-content; } .code .hot { background: var(--pale); }
+.code i { width: 38px; text-align: right; margin-right: 14px; color: var(--sub); font-style: normal; flex: none; } .code span { white-space: pre; }
+.code-page .pad { margin-bottom: 14px; } .code-page ol { margin: 6px 0 0; padding-left: 30px; font-size: 14px; } .code-page li::marker { color: var(--blue-ink); }
+@media (max-width: 760px) {
+  aside .tour-start { display: none; } .tour-start.small { display: block; margin: 0; }
+  #tour { margin: 8px 10px; padding: 12px 14px; flex-direction: column; align-items: stretch; gap: 10px; } #tour p { font-size: 16px; } .tour-btns { justify-content: flex-end; } .tour-btns .quit { margin-right: auto; }
+  .code-page { grid-template-columns: minmax(0, 1fr); } .code { font-size: 12px; }
+}
