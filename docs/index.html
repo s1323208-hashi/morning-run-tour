@@ -8,66 +8,42 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="phone">
-  <!-- ログイン画面 -->
-  <section id="login">
-    <div class="sky">
-      <div class="scene">
-        <svg class="city" viewBox="0 0 400 380" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-          <circle cx="300" cy="120" r="62" fill="#fff4c9" opacity=".7"/>
-          <circle cx="300" cy="120" r="44" fill="#ffe08f"/>
-          <g fill="#e9defa"><rect x="0" y="230" width="44" height="150" rx="6"/><rect x="40" y="196" width="34" height="184" rx="6"/>
-            <rect x="150" y="214" width="50" height="166" rx="6"/><rect x="196" y="178" width="30" height="202" rx="6"/>
-            <rect x="230" y="238" width="44" height="142" rx="6"/><rect x="270" y="206" width="38" height="174" rx="6"/>
-            <rect x="312" y="226" width="46" height="154" rx="6"/><rect x="352" y="190" width="48" height="190" rx="6"/></g>
-          <g fill="#fff" opacity=".7"><rect x="50" y="212" width="6" height="8" rx="2"/><rect x="60" y="212" width="6" height="8" rx="2"/>
-            <rect x="162" y="230" width="6" height="8" rx="2"/><rect x="176" y="230" width="6" height="8" rx="2"/>
-            <rect x="282" y="222" width="6" height="8" rx="2"/><rect x="294" y="222" width="6" height="8" rx="2"/>
-            <rect x="364" y="206" width="6" height="8" rx="2"/><rect x="378" y="206" width="6" height="8" rx="2"/></g>
-          <g stroke="#ff9eb3" stroke-linecap="round">
-            <line x1="108" y1="96" x2="108" y2="128" stroke-width="3"/><line x1="108" y1="126" x2="86" y2="290" stroke-width="5"/>
-            <line x1="108" y1="126" x2="130" y2="290" stroke-width="5"/><line x1="99" y1="190" x2="117" y2="190" stroke-width="4"/>
-            <line x1="93" y1="232" x2="123" y2="232" stroke-width="4"/><line x1="89" y1="268" x2="127" y2="268" stroke-width="4"/></g>
-          <rect x="0" y="330" width="400" height="60" fill="#c9eedc"/>
-          <line class="ground" x1="-20" y1="348" x2="420" y2="348" stroke="#fff" stroke-width="5" stroke-dasharray="10 7" stroke-linecap="round"/>
-        </svg>
-        <svg class="cloud" style="top:12%;width:90px" viewBox="0 0 90 40"><path d="M15 36 a14 14 0 0 1 4-27 a18 18 0 0 1 33-2 a14 14 0 0 1 24 12 a10 10 0 0 1-2 17z"/></svg>
-        <svg class="cloud c2" style="top:30%;width:64px" viewBox="0 0 90 40"><path d="M15 36 a14 14 0 0 1 4-27 a18 18 0 0 1 33-2 a14 14 0 0 1 24 12 a10 10 0 0 1-2 17z"/></svg>
-        <canvas id="runners" aria-label="走っている女の子と男の子"></canvas>
-        <canvas id="runners3d" aria-hidden="true"></canvas>
-      </div>
-      <h1 class="hero">朝ランツアー</h1>
-      <p class="hero-sub">東京の名所をめぐる、朝ランのコースプランナー</p>
+<!-- ログイン画面 -->
+<section id="login">
+  <div class="scene" role="img" aria-label="朝の東京を走る女の子と男の子">
+    <canvas id="runners"></canvas>
+    <div class="hero"><h1>朝ランツアー</h1><p>東京の名所をめぐる、朝ランのコースプランナー</p></div>
+  </div>
+  <form class="sheet" id="login-form" autocomplete="off">
+    <h2>ようこそ</h2>
+    <label for="nickname">ニックネーム</label>
+    <input id="nickname" maxlength="10" placeholder="例）ゆうき">
+    <span class="label">走りたい距離</span>
+    <div class="stepper wide">
+      <button type="button" data-act="target" data-v="-1" aria-label="1km へらす">−</button>
+      <b id="login-target">17 km</b>
+      <button type="button" data-act="target" data-v="1" aria-label="1km ふやす">＋</button>
     </div>
-    <form class="sheet" id="login-form" autocomplete="off">
-      <h2>ようこそ</h2>
-      <p class="muted small">ニックネームを入れて、はじめよう</p>
-      <label class="muted tiny" for="nickname">ニックネーム</label>
-      <input id="nickname" maxlength="10" placeholder="例）ゆうき">
-      <span class="muted tiny">走りたい距離</span>
-      <div class="stepper center">
-        <button type="button" data-act="target" data-v="-1">−</button>
-        <b id="login-target">17 km</b>
-        <button type="button" data-act="target" data-v="1">＋</button>
-      </div>
-      <button class="big-btn lime" type="submit">はじめる</button>
-      <button class="link" type="button" data-act="guest">ゲストではじめる</button>
-      <p class="note">※ 名前はこのアプリの画面に出すだけ。どこにも保存・送信しない</p>
-    </form>
-  </section>
+    <button class="btn main" type="submit">はじめる</button>
+    <button class="link" type="button" data-act="guest">ゲストではじめる</button>
+    <p class="note">名前は画面に出すだけ。保存も送信もしない</p>
+  </form>
+</section>
 
-  <!-- アプリの中 -->
-  <section id="main" hidden>
-    <header>
-      <h1 id="page-title">コースを作る</h1>
-      <div id="avatar">は</div>
-    </header>
-    <main id="content"></main>
+<!-- アプリの中 -->
+<section id="main" hidden>
+  <aside>
+    <div class="logo">朝ランツアー</div>
     <nav id="tabs"></nav>
-  </section>
-  <div id="busy" hidden><div>計算中…</div></div>
-</div>
+    <div class="me"><span id="avatar"></span><span id="who"></span><button data-act="logout">ログアウト</button></div>
+  </aside>
+  <div class="body">
+    <header><div><h1 id="page-title"></h1><p id="page-what"></p></div><p id="page-how"></p></header>
+    <main id="content"></main>
+  </div>
+</section>
+<div id="busy" hidden><div>計算中…</div></div>
 <script src="app.js"></script>
-<script type="module" src="runners3d.js"></script>
+<script src="runners.js"></script>
 </body>
 </html>

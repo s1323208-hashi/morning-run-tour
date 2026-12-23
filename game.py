@@ -1,25 +1,29 @@
 # 朝ランツアーのコースプランナー（第11回のひな形2をもとに作成）
 # ホテルや旅行会社が、観光客と名所を走って回る「朝ラン」のコースを作るためのアプリ。
 # 走りたい距離を決めて、行きたい名所をクリックで選ぶと、bitDP がいちばん短い回り方を出す。
-# 第13回: 同じ名所を貪欲法（第9回）と bitDP（第10回）の両方に渡し、2つのコースを1つの地図に重ねて比べる。
+# 第13回: 同じ名所を貪欲法（第9回）と bitDP（第10回）の両方に渡し、2つのコースを左右に並べて比べる。
 #         名所の数を変えて何回も比べたグラフも出せる。
 #
-# 画面はスマホのアプリ風。ニックネームでログイン → 下のタブでページを切り替える。
+# 画面はパソコン向けの横長。ニックネームでログイン → 左のメニューでページを切り替える。
 # 使い方（窓の中）
-#   名所の丸・スイッチ : 行きたい名所に入れる / 外す（東京駅は出発点なので外れない）
-#   下のタブ / 1〜5    : コース・比べる・グラフ・2倍3倍・説明 を切り替える
+#   名所の丸・ボタン    : 行きたい名所に入れる / 外す（東京駅は出発点なので外れない）
+#   左のメニュー / 1〜5 : コース・比べる・グラフ・2倍3倍・説明 を切り替える
 #   −／＋（← →）       : 走りたい距離を 1km ずつ    −／＋（↑ ↓）: ペースを15秒ずつ
 #   おまかせ（A）       : 目標の距離に収まるように、名所を自動で選ぶ    全部外す（C）
-#   スクロール          : 上下に動かして続きを見る    Esc : 終わる
+#   走らせる（スペース）: 比べるページで、2人が2つのコースを同じ速さで走る    Esc : 終わる
+import ctypes
+import glob
 import json
 import math
 import os
 import random
+import sys
 import time
 from itertools import permutations
 
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")   # pygame のあいさつ文を出さない
 import pygame  # noqa: E402
+import pygame.gfxdraw  # noqa: E402
 
 # ★ 窓のいちばん上に出る題名
 TITLE = "朝ランツアーのコースプランナー"
@@ -70,7 +74,6 @@ WEIGHT_KG = 60      # ★ 消費カロリーの計算に使う体重（kg）。�
 START_PACE = 390    # ★ 最初のペース（1kmを何秒で走るか）。390秒 = 6分30秒
 FASTEST, SLOWEST, PACE_STEP = 180, 600, 15   # ペースの範囲（3分〜10分）と、1回で変わる秒数
 
-UNIT = 40           # 地図の1目もりの大きさ（ピクセル）
 MAX_SPOTS = 16      # bitDP の表が大きくなりすぎないように、地点はここまで
 
 
@@ -194,6 +197,11 @@ def report_compare(spots, results, pace):
     print("→ " + finding(results, pace))
 
 
+def minutes_gap(results, pace):
+    """予想タイムの差（分）。画面に出す「113分」「118分」と合うように、丸めてから引く。"""
+    return round(run_minutes(results["1"]["km"], pace)) - round(run_minutes(results["2"]["km"], pace))
+
+
 def finding(results, pace):
     """比べた数から、分かったことを1文にする。"""
     dp, gr = results["2"], results["1"]
@@ -201,7 +209,7 @@ def finding(results, pace):
     if diff < 0.05:
         head = "この名所だと、どっちも同じ長さのコースになった"
     else:
-        head = f"bitDP のほうが {diff:.1f}km（{run_minutes(diff, pace):.0f}分）短かった"
+        head = f"bitDP のほうが {diff:.1f}km（{minutes_gap(results, pace)}分）短かった"
     return head + f"。でも計算は貪欲法のほうが速い（bitDP {dp['sec'] * 1000:.1f}ms、貪欲法 {gr['sec'] * 1000:.2f}ms）"
 
 
@@ -225,7 +233,7 @@ def compare_sizes(trials=3, seed=13):
 
 def sizes_finding(rows):
     """何回も比べた表から、分かったことを2つの文にする。"""
-    longer = sum((r["1"][0] - r["2"][0]) / r["1"][0] for r in rows) / len(rows) * 100
+    longer = sum((r["1"][0] - r["2"][0]) / r["2"][0] for r in rows) / len(rows) * 100
     slow = next((r["n"] for r in rows if r["2"][1] > 100), None)
     first = f"貪欲法のコースは、bitDP より平均で {longer:.0f}% 長かった（bitDP より短くなることはなかった）"
     second = (f"bitDP は {slow}か所くらいから計算が0.1秒をこえて、{rows[-1]['n']}か所だと約{rows[-1]['2'][1] / 1000:.1f}秒かかった。"
@@ -267,6 +275,8 @@ def time_text(sec):
         return f"{sec * 1000:.2f}ミリ秒" if sec < 0.01 else f"{sec * 1000:.0f}ミリ秒"
     if sec < 60:
         return f"{sec:.1f}秒"
+    if sec < 3600:
+        return f"約{sec / 60:.0f}分"
     if sec < 86400:
         return f"約{sec / 3600:.1f}時間"
     return f"約{sec / 86400:.0f}日"
@@ -318,161 +328,39 @@ def auto_pick(target):
     return chosen
 
 
-def clicked_spot(pos):
-    """クリックした位置にいちばん近い名所の番号を返す（遠すぎるときや0番なら None）。"""
-    best = min(range(1, len(SPOTS)), key=lambda i: math.dist(to_screen(SPOTS[i]), pos))
-    return best if math.dist(to_screen(SPOTS[best]), pos) <= 22 else None
-
-
 # ------------------------------------------------------------
 # ここから下は画面を描く部分
+#   パソコン向けの横長の画面。左のメニューで5つのページを切り替える。
+#   位置と大きさは全部「目もり」（1200 × 680）で書き、Pen が画面の細かさ（Retina なら約2倍）に合わせて描く。
+#   こうすると、文字も線も画像もぼやけたりギザギザになったりしない。
 # ------------------------------------------------------------
-FONT_FILES = ["/System/Library/Fonts/ヒラギノ角ゴシック W6.ttc",
-              "C:/Windows/Fonts/meiryo.ttc", "C:/Windows/Fonts/YuGothM.ttc"]
-# 地図の背景を描く大きいキャンバス（スマホの画面には、ここから切りぬいて小さくして使う）
-TOP, MAP_W = 118, 22 * UNIT
-HEIGHT = TOP + 16 * UNIT + 6
+W, H = 1200, 680
+SIDE = 184                                      # 左のメニューの幅
+X0, Y0, PAGE_W, PAGE_H = SIDE + 24, 92, W - SIDE - 48, H - 92 - 22      # ページの中身を描く場所
+FOLDER = os.path.dirname(os.path.abspath(__file__))
+MAP_FILE = os.path.join(FOLDER, "tokyo_map.json")
+ASSETS = os.path.join(FOLDER, "docs", "assets")     # 走る2人と背景の絵（Web 版と同じものを使う）
+FONT_FILES = ["/System/Library/Fonts/ヒラギノ角ゴシック W6.ttc", "C:/Windows/Fonts/meiryob.ttc", "C:/Windows/Fonts/YuGothB.ttc"]
+HEAVY_FILES = ["/System/Library/Fonts/ヒラギノ角ゴシック W8.ttc"] + FONT_FILES
 
-
-def load_font(size):
-    """日本語が出せるフォントを読む（Mac → Windows の順にさがす）。"""
-    for path in FONT_FILES:
-        if os.path.exists(path):
-            return pygame.font.Font(path, size)
-    return pygame.font.SysFont("hiraginosans,meiryo,yugothic,notosanscjkjp", size)
-
-
-def to_screen(spot):
-    """地点の (x, y) を窓の中のピクセルの位置にする。"""
-    return (UNIT + spot[1] * UNIT, TOP + UNIT // 2 + spot[2] * UNIT)
-
-
-def at(x, y):
-    """地図の目もり (x, y) → ピクセル。地図の背景を描くときに使う。"""
-    return to_screen(("", x, y))
-
-
-# ------------------------------------------------------------
-# 見た目（スポーティーに: 紺 × ライム × オレンジ、ランニングウォッチ風の数字）
-# ------------------------------------------------------------
-# パステルカラー。字は黒ではなく濃いむらさき（INK）にして、どの背景でも読みやすくする
-INK, DARK = (74, 64, 99), (90, 78, 120)          # 字の色 / 地図の東京駅・1km標識の色
-NAVY, NAVY2, LINE = DARK, (120, 108, 150), (205, 196, 222)
-WHITE, GRAY = (255, 255, 255), (185, 177, 201)
-LIME, ORANGE, RED = (255, 241, 166), (255, 200, 170), (242, 126, 150)   # レモン・ピーチ・ピンク
-PINK, LAV, SKY, MINT = (255, 201, 215), (217, 205, 247), (196, 227, 251), (189, 235, 216)
-ROUTE = {"bitDP": (91, 142, 240), "貪欲法": (255, 148, 102)}    # bitDP = 青、貪欲法 = オレンジ（少し濃いめ）
+# パステルカラー。字は濃いむらさきにして読みやすくする
+INK, SUB, GRAY, WHITE = (64, 55, 90), (117, 107, 140), (185, 177, 201), (255, 255, 255)
+BG, SOFT, LINE, DARK, LEMON = (255, 249, 246), (246, 239, 248), (237, 227, 241), (90, 78, 120), (255, 241, 166)
+PINK, LAV, RED = (255, 196, 212), (214, 201, 248), (242, 126, 150)
+BLUE, BLUE_INK, PALE = (91, 142, 240), (52, 104, 207), (234, 241, 255)      # bitDP の色（線 / 字 / うすい）
+ORANGE, ORANGE_INK = (255, 148, 102), (207, 90, 34)                         # 貪欲法の色
+PURPLE, PURPLE_INK, GREEN, GREEN_INK = (176, 131, 230), (124, 76, 192), (79, 191, 146), (31, 138, 96)
 JUDGE_COLOR = {"good": (166, 232, 203), "short": (185, 221, 250), "over": (255, 188, 200)}
 LAND, WATER, PARK, RAIL = (248, 244, 241), (199, 227, 248), (212, 239, 216), (216, 210, 226)
 ROAD_STYLE = [((255, 216, 194), 6), ((255, 230, 214), 5), (WHITE, 3), (WHITE, 2)]   # 太い道 → 細い道
-MAP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tokyo_map.json")
-AREA_NAMES = [("皇居", 35.6845, 139.7535), ("隅田川", 35.6905, 139.7905), ("東京湾", 35.6555, 139.7775)]
-_map_cache = {}
-
-
-def pill(screen, rect, fill, border=None, radius=12):
-    """角の丸い箱（ラベル・ボタン）を描く。"""
-    pygame.draw.rect(screen, fill, rect, border_radius=radius)
-    if border:
-        pygame.draw.rect(screen, border, rect, 2, border_radius=radius)
-
-
-def button(screen, font, rect, text, fill, color, border=None):
-    """文字入りの丸いボタンを描いて、クリックを調べるための四角を返す。"""
-    pill(screen, rect, fill, border, radius=rect[3] // 2)
-    label = font.render(text, True, color)
-    screen.blit(label, label.get_rect(center=(rect[0] + rect[2] // 2, rect[1] + rect[3] // 2)))
-    return pygame.Rect(rect)
-
-
-def map_surface(fonts):
-    """地図の背景を1回だけ描いて、とっておく（毎回描くと遅いので）。"""
-    if "map" in _map_cache:
-        return _map_cache["map"]
-    surf = pygame.Surface((MAP_W, HEIGHT), depth=24)   # 透明の情報を持たない形（文字が四角く抜けないように）
-    surf.fill(LAND)
-    data = json.load(open(MAP_FILE, encoding="utf-8")) if os.path.exists(MAP_FILE) else None
-    pts = lambda line: [at(x, y) for x, y in line]            # noqa: E731
-    if data:
-        for poly in data["parks"]:
-            if len(poly) > 2:
-                pygame.draw.polygon(surf, PARK, pts(poly))
-        for poly in data["water"]:
-            if len(poly) > 2:
-                pygame.draw.polygon(surf, WATER, pts(poly))
-        for line in data["rivers"]:
-            pygame.draw.lines(surf, WATER, False, pts(line), 3)
-        for line in data["rail"]:
-            pygame.draw.lines(surf, RAIL, False, pts(line), 2)
-        for level in (3, 2, 1, 0):              # 細い道から描いて、太い道を上にのせる
-            color, width = ROAD_STYLE[level]
-            for line in data["roads"][level]:
-                pygame.draw.lines(surf, color, False, pts(line), width)
-        for name, lat, lon in AREA_NAMES:
-            text = fonts["small"].render(name, True, (95, 140, 190) if name != "皇居" else (90, 150, 90))
-            surf.blit(text, text.get_rect(center=at(*from_latlon(lat, lon))))
-    else:
-        surf.blit(fonts["small"].render("tokyo_map.json がないので、地図の背景なしで表示中（make_map_data.py で作れる）",
-                                        True, GRAY), (16, TOP + 10))
-    bx, by = 18, HEIGHT - 58                    # 縮尺と方位
-    pygame.draw.rect(surf, WHITE, (bx - 8, by - 26, int(UNIT / KM_PER_UNIT) + 16, 36), border_radius=8)
-    pygame.draw.line(surf, DARK, (bx, by), (bx + int(UNIT / KM_PER_UNIT), by), 4)
-    surf.blit(fonts["tiny"].render("1 km", True, INK), (bx + 34, by - 22))
-    pygame.draw.circle(surf, WHITE, (MAP_W - 34, TOP + 28), 18)
-    pygame.draw.polygon(surf, RED, [(MAP_W - 34, TOP + 12), (MAP_W - 41, TOP + 30), (MAP_W - 27, TOP + 30)])
-    surf.blit(fonts["tiny"].render("N", True, INK), (MAP_W - 38, TOP + 30))
-    credit = fonts["tiny"].render("地図データ © OpenStreetMap contributors", True, INK)
-    pygame.draw.rect(surf, WHITE, (MAP_W - credit.get_width() - 16, HEIGHT - 24, credit.get_width() + 12, 18),
-                     border_radius=5)
-    surf.blit(credit, (MAP_W - credit.get_width() - 10, HEIGHT - 22))
-    _map_cache["map"] = surf
-    return surf
-
-
-def walk(points, every):
-    """折れ線の上を歩き、every ピクセルごとに (位置, 向きの角度) を返す。矢印やkm標識に使う。"""
-    out, left = [], every
-    for (x1, y1), (x2, y2) in zip(points, points[1:]):
-        seg = math.dist((x1, y1), (x2, y2))
-        pos = 0.0
-        while seg - pos >= left:
-            pos += left
-            t = pos / seg
-            out.append(((x1 + (x2 - x1) * t, y1 + (y2 - y1) * t), math.atan2(y2 - y1, x2 - x1)))
-            left = every
-        left -= seg - pos
-    return out
-
-
-def dashed(screen, color, points, width, dash=12, gap=8):
-    """点線（貪欲法のコース用）。"""
-    for (x1, y1), (x2, y2) in zip(points, points[1:]):
-        seg = math.dist((x1, y1), (x2, y2))
-        pos = 0.0
-        while pos < seg:
-            end = min(seg, pos + dash)
-            a = (x1 + (x2 - x1) * pos / seg, y1 + (y2 - y1) * pos / seg)
-            b = (x1 + (x2 - x1) * end / seg, y1 + (y2 - y1) * end / seg)
-            pygame.draw.line(screen, color, a, b, width)
-            pos += dash + gap
-
-
-def draw_course(screen, fonts, points, color):
-    """bitDP のコースを、白いふち・進む向きの矢印・1kmごとの標識つきで描く。"""
-    pygame.draw.lines(screen, WHITE, False, points, 11)
-    pygame.draw.lines(screen, color, False, points, 7)
-    for p in points:
-        pygame.draw.circle(screen, color, p, 3)
-    for (x, y), angle in walk(points, 70):      # 進む向きの矢印（>）
-        tip = (x + 6 * math.cos(angle), y + 6 * math.sin(angle))
-        left = (x + 7 * math.cos(angle + 2.5), y + 7 * math.sin(angle + 2.5))
-        right = (x + 7 * math.cos(angle - 2.5), y + 7 * math.sin(angle - 2.5))
-        pygame.draw.lines(screen, WHITE, False, [left, tip, right], 3)
-    for k, ((x, y), _) in enumerate(walk(points, UNIT / KM_PER_UNIT), start=1):   # 1kmごとの標識
-        pygame.draw.circle(screen, DARK, (int(x), int(y)), 10)
-        pygame.draw.circle(screen, LIME, (int(x), int(y)), 10, 2)
-        t = fonts["tiny"].render(str(k), True, LIME)
-        screen.blit(t, t.get_rect(center=(int(x), int(y) + 1)))
+AREA_NAMES = [("皇居", 35.6845, 139.7535, (90, 150, 120)), ("隅田川", 35.6905, 139.7976, (95, 140, 190)),
+              ("東京湾", 35.6555, 139.7775, (95, 140, 190))]
+# [メニューの名前, 題名, 何をする画面か, 操作]
+TABS = [("コース", "コースを作る", "選んだ名所を全部回って、東京駅にもどる一番短いコース", "地図の丸か、名所のボタンを押して選ぶ"),
+        ("比べる", "2つのやり方を比べる", "同じ名所を bitDP と貪欲法に渡して、どっちが短いか見る", "「走らせる」で、2人が同じ速さで走る"),
+        ("グラフ", "名所の数を変えて比べる", "4〜15か所で3回ずつ計算した平均", ""),
+        ("2倍3倍", "名所が2倍・3倍になると", "計算時間がどれだけ増えるか、3つのやり方で測る", "「どうして？」で理由が出る"),
+        ("説明", "アルゴリズムの説明", "どんなときに、どのやり方を使うか", "")]
 
 
 def wrap(font, text, width):
@@ -491,1001 +379,926 @@ def wrap(font, text, width):
     return lines + [line]
 
 
-# ------------------------------------------------------------
-# ここから下は、スマホのアプリ風の画面
-#   ログイン → 下のタブ（コース・比べる・グラフ・2倍3倍・説明）で切り替える。
-#   地図は、上の「地図の目もり」の絵を、名所のまわりだけ切りぬいて小さくして使う。
-# ------------------------------------------------------------
-PHONE_W, PHONE_H = 400, 820                     # ★ スマホの画面の大きさ（たて長）
-STATUS_H, TITLE_H, NAV_H = 30, 58, 72           # 上の時計の行・ページの題名・下のタブの高さ
-VIEW_TOP = STATUS_H + TITLE_H
-VIEW_H = PHONE_H - VIEW_TOP - NAV_H             # スクロールして見る部分の高さ
-CARD_X, CARD_W = 14, PHONE_W - 28
-BG, SOFT, SUB = (255, 248, 243), (246, 239, 248), (138, 128, 158)
-GREEN, PURPLE = (79, 191, 146), (176, 131, 230)
-SHADOW = (240, 231, 243)
-BLUE = ROUTE["bitDP"]
-ALGO_COLOR = {"貪欲法": ROUTE["貪欲法"], "bitDP": BLUE, "全探索": PURPLE}
-TABS = [("コース", "コースを作る", "pin"), ("比べる", "2つを比べる", "vs"), ("グラフ", "名所の数で比べる", "bars"),
-        ("2倍3倍", "2倍・3倍にすると", "x3"), ("説明", "アルゴリズムの説明", "info")]
-_content = {}
+class Pen:
+    """目もり（1200 × 680）で命令すると、画面の細かさに合わせてなめらかに描く道具。"""
 
+    def __init__(self, scale):
+        self.s = scale
+        self.surf = pygame.Surface((round(W * scale), round(H * scale)), depth=32)
+        self.fonts, self.discs, self.texts, self.pics = {}, {}, {}, {}
 
-def card(surf, rect, fill=WHITE, radius=16):
-    """かげのついた、角の丸いカード。"""
-    rect = pygame.Rect(rect)
-    pygame.draw.rect(surf, SHADOW, rect.move(0, 3), border_radius=radius)
-    pygame.draw.rect(surf, fill, rect, border_radius=radius)
-    return rect
+    def r(self, v):
+        return round(v * self.s)
 
+    def font(self, size, heavy=False):
+        key = (size, heavy)
+        if key not in self.fonts:
+            path = next((p for p in (HEAVY_FILES if heavy else FONT_FILES) if os.path.exists(p)), None)
+            self.fonts[key] = (pygame.font.Font(path, self.r(size)) if path else
+                               pygame.font.SysFont("hiraginosans,meiryo,yugothic,notosanscjkjp", self.r(size)))
+        return self.fonts[key]
 
-def gradient(surf, rect, colors, radius=16, vertical=False):
-    """角の丸いグラデーションの四角（パステルの帯やカード用）。colors は2〜3色。"""
-    rect = pygame.Rect(rect)
-    tmp = pygame.Surface(rect.size, pygame.SRCALPHA)
-    n = rect.h if vertical else rect.w
-    for i in range(n):
-        k = i / max(1, n - 1) * (len(colors) - 1)
-        a, b = colors[int(k)], colors[min(int(k) + 1, len(colors) - 1)]
-        f = k - int(k)
-        c = [round(a[j] + (b[j] - a[j]) * f) for j in range(3)] + [255]
-        if vertical:
-            pygame.draw.line(tmp, c, (0, i), (rect.w, i))
+    def width(self, text, size, heavy=False):
+        return self.font(size, heavy).size(text)[0] / self.s
+
+    def text(self, x, y, text, size, color=INK, align="l", heavy=False):
+        """文字。y は文字の上下のまん中。align: l=左そろえ c=中央 r=右そろえ。次に書ける x を返す。"""
+        key = (text, size, color, heavy)
+        if key not in self.texts:
+            if len(self.texts) > 900:
+                self.texts.clear()
+            self.texts[key] = self.font(size, heavy).render(text, True, color)
+        img = self.texts[key]
+        left = self.r(x) - {"l": 0, "c": img.get_width() // 2, "r": img.get_width()}[align]
+        self.surf.blit(img, (left, self.r(y) - img.get_height() // 2))
+        return x + img.get_width() / self.s
+
+    def para(self, x, y, text, size, width, color=INK, gap=None):
+        """長い文を、幅におさまるように折り返して書く。y は1行目のまん中。次の行の y を返す。"""
+        gap = gap or size * 1.6
+        for line in wrap(self.font(size), text, self.r(width)):
+            self.text(x, y, line, size, color)
+            y += gap
+        return y
+
+    def disc(self, px, color):
+        """半径 px ピクセルのなめらかな丸（4倍で描いて小さくする）。"""
+        key = (px, color)
+        if key not in self.discs:
+            big = pygame.Surface((px * 8, px * 8), pygame.SRCALPHA)
+            big.fill((*color[:3], 0))
+            pygame.draw.circle(big, color, (px * 4, px * 4), px * 4)
+            self.discs[key] = pygame.transform.smoothscale(big, (px * 2, px * 2))
+        return self.discs[key]
+
+    def circle(self, x, y, radius, color, ring=None, width=2):
+        if ring:
+            self.circle(x, y, radius, ring)
+            radius -= width
+        px = max(1, self.r(radius))
+        self.surf.blit(self.disc(px, color), (self.r(x) - px, self.r(y) - px))
+
+    def box(self, x, y, w, h, color, radius=16, border=None, width=1):
+        """角の丸い四角。"""
+        if border:
+            self.box(x, y, w, h, border, radius)
+            x, y, w, h, radius = x + width, y + width, w - width * 2, h - width * 2, radius - width
+        l, t, r, b = self.r(x), self.r(y), self.r(x + w), self.r(y + h)
+        q = min(self.r(radius), (r - l) // 2, (b - t) // 2)
+        if q < 2:
+            pygame.draw.rect(self.surf, color, (l, t, max(1, r - l), max(1, b - t)))
+            return
+        pygame.draw.rect(self.surf, color, (l + q, t, r - l - q * 2, b - t))
+        pygame.draw.rect(self.surf, color, (l, t + q, r - l, b - t - q * 2))
+        d = self.disc(q, color)
+        for px, py, area in ((l, t, (0, 0, q, q)), (r - q, t, (q, 0, q, q)), (l, b - q, (0, q, q, q)), (r - q, b - q, (q, q, q, q))):
+            self.surf.blit(d, (px, py), area)
+
+    def rounded(self, img, radius):
+        """画像の角を丸く切りぬく。"""
+        img = img.copy() if img.get_flags() & pygame.SRCALPHA else img.convert_alpha(pygame.Surface((1, 1), pygame.SRCALPHA))
+        keep, self.surf = self.surf, pygame.Surface(img.get_size(), pygame.SRCALPHA)
+        self.box(0, 0, img.get_width() / self.s, img.get_height() / self.s, (255, 255, 255, 255), radius)
+        mask, self.surf = self.surf, keep
+        img.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+        return img
+
+    def gradient(self, x, y, w, h, colors, radius=16, vertical=False):
+        key = ("grad", w, h, tuple(colors), radius, vertical)
+        if key not in self.pics:
+            n = len(colors)
+            strip = pygame.Surface((1, 256) if vertical else (256, 1), pygame.SRCALPHA)
+            for i in range(256):
+                k = i / 255 * (n - 1)
+                a, b, f = colors[int(k)], colors[min(int(k) + 1, n - 1)], k - int(k)
+                strip.set_at((0, i) if vertical else (i, 0), [round(a[j] + (b[j] - a[j]) * f) for j in range(3)] + [255])
+            img = pygame.transform.smoothscale(strip, (self.r(w), self.r(h)))
+            self.pics[key] = self.rounded(img, radius) if radius else img
+        self.surf.blit(self.pics[key], (self.r(x), self.r(y)))
+
+    def line(self, points, width, color, dash=None):
+        """太い線（はしは丸い）。dash=(線, すき間) で点線になる。"""
+        half = width * self.s / 2
+        for (x1, y1), (x2, y2) in zip(points, points[1:]):
+            seg = math.dist((x1, y1), (x2, y2))
+            if not seg:
+                continue
+            ux, uy, pos = (x2 - x1) / seg, (y2 - y1) / seg, 0
+            while pos < seg:
+                end = min(seg, pos + dash[0]) if dash else seg
+                a = ((x1 + ux * pos) * self.s, (y1 + uy * pos) * self.s)
+                b = ((x1 + ux * end) * self.s, (y1 + uy * end) * self.s)
+                quad = [(a[0] - uy * half, a[1] + ux * half), (b[0] - uy * half, b[1] + ux * half),
+                        (b[0] + uy * half, b[1] - ux * half), (a[0] + uy * half, a[1] - ux * half)]
+                pygame.gfxdraw.aapolygon(self.surf, quad, color)
+                pygame.gfxdraw.filled_polygon(self.surf, quad, color)
+                if half > 1.5:
+                    for q in (a, b):
+                        self.circle(q[0] / self.s, q[1] / self.s, width / 2, color)
+                pos = end + dash[1] if dash else seg
+
+    def poly(self, points, color):
+        pts = [(x * self.s, y * self.s) for x, y in points]
+        pygame.gfxdraw.aapolygon(self.surf, pts, color)
+        pygame.gfxdraw.filled_polygon(self.surf, pts, color)
+
+    def card(self, x, y, w, h):
+        self.box(x, y, w, h, WHITE, 18, LINE)
+
+    def button(self, x, y, w, h, text, main=False, size=15):
+        if main:
+            self.gradient(x, y, w, h, [PINK, LAV], h / 2)
         else:
-            pygame.draw.line(tmp, c, (i, 0), (i, rect.h))
-    if radius:
-        mask = pygame.Surface(rect.size, pygame.SRCALPHA)
-        pygame.draw.rect(mask, (255, 255, 255, 255), mask.get_rect(), border_radius=radius)
-        tmp.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
-    surf.blit(tmp, rect)
-    return rect
+            self.box(x, y, w, h, WHITE, h / 2, LINE, 2)
+        self.text(x + w / 2, y + h / 2, text, size, INK, "c")
+        return pygame.Rect(x, y, w, h)
+
+    def stepper(self, x, y, w, value, act, size=19, fill=SOFT):
+        """[−] 値 [＋]。y は上下のまん中。"""
+        out = []
+        for cx, mark, sign in ((x + 19, "−", -1), (x + w - 19, "＋", 1)):
+            self.circle(cx, y, 18, fill)
+            self.line([(cx - 6, y), (cx + 6, y)], 2.4, INK)
+            if sign > 0:
+                self.line([(cx, y - 6), (cx, y + 6)], 2.4, INK)
+            out.append((pygame.Rect(cx - 21, y - 21, 42, 42), (act[0], act[1] * sign)))
+        self.text(x + w / 2, y, value, size, INK, "c")
+        return out
 
 
-def section(surf, fonts, y, text, note=""):
-    """カードの上の小さい見出し。"""
-    surf.blit(fonts["mid"].render(text, True, INK), (CARD_X + 4, y))
-    if note:
-        surf.blit(fonts["tiny"].render(note, True, SUB), (CARD_X + 12 + fonts["mid"].size(text)[0], y + 4))
-    return y + 30
+# ---------- 走る2人と背景 ----------
+FRAME_W, FRAME_H, FRAME_COLS, FRAMES, STEP_SEC = 560, 800, 6, 24, 0.7    # 1コマの大きさ・横のコマ数・1歩のコマ数・1歩の秒数
 
 
-def para(surf, font, text, x, y, width, color, gap=None):
-    """文を width におさまるように折り返して書き、次の行の y を返す。"""
-    gap = gap or font.get_height() + 3
-    for line in wrap(font, text, width):
-        surf.blit(font.render(line, True, color), (x, y))
-        y += gap
-    return y
+def picture(pen, name):
+    """docs/assets の絵を読む。無ければ None（絵なしで動く）。"""
+    key = ("file", name)
+    if key not in pen.pics:
+        path = os.path.join(ASSETS, name + ".webp")
+        try:
+            pen.pics[key] = pygame.image.load(path)
+        except (pygame.error, FileNotFoundError):
+            print(f"絵が読めないので、絵なしで表示する: {path}")
+            pen.pics[key] = None
+    return pen.pics[key]
 
 
-def wide_button(surf, fonts, rect, text, fill, color, border=None):
-    return button(surf, fonts["mid"], rect, text, fill, color, border)
+def person(pen, kind, x, ground, height, sec, lag=0.0):
+    """走る人を1コマ描く。(x, ground) が足もと。同じ大きさの絵は作っておいて使い回す。"""
+    i = int((sec / STEP_SEC + lag) * FRAMES) % FRAMES
+    key = ("run", kind, height, i)
+    if key not in pen.pics:
+        sheet = picture(pen, "runner_" + kind)
+        area = (i % FRAME_COLS * FRAME_W, i // FRAME_COLS * FRAME_H, FRAME_W, FRAME_H)
+        size = (pen.r(height * FRAME_W / FRAME_H), pen.r(height))
+        pen.pics[key] = sheet and pygame.transform.smoothscale(sheet.subsurface(area), size)
+        if sheet:
+            pen.pics[key].set_alpha(255, pygame.RLEACCEL)       # 透明な所を飛ばして描くので、とても速くなる
+    if pen.pics[key]:
+        pen.surf.blit(pen.pics[key], (pen.r(x) - pen.pics[key].get_width() // 2, pen.r(ground - height * 0.925)))
 
 
-def stepper(surf, fonts, cx, cy, value, action):
-    """[−] 値 [＋] のボタン。"""
-    out = []
-    for dx, mark, sign in ((-70, "−", -1), (70, "＋", 1)):
-        pygame.draw.circle(surf, SOFT, (cx + dx, cy), 17)
-        t = fonts["big"].render(mark, True, INK)
-        surf.blit(t, t.get_rect(center=(cx + dx, cy)))
-        out.append((pygame.Rect(cx + dx - 20, cy - 20, 40, 40), (action[0], action[1] * sign)))
-    t = fonts["big"].render(value, True, INK)
-    surf.blit(t, t.get_rect(center=(cx, cy)))
-    return out
+def scene(pen, w, t):
+    """朝の東京。遠い絵ほどゆっくり流して、奥行きを出す。"""
+    pen.surf.set_clip((0, 0, pen.r(w), pen.surf.get_height()))
+    for name, top, speed in (("sky", 0, 0), ("city", 150, 9), ("trees", 320, 70), ("road", 520, 210)):
+        key = ("scene", name)
+        if key not in pen.pics:
+            img = picture(pen, name)
+            size = img and ((pen.r(w), pen.r(H)) if name == "sky" else (pen.r(img.get_width() / 2), pen.r(img.get_height() / 2)))
+            img = img and pygame.transform.smoothscale(img, size)
+            if img and name in ("sky", "road"):     # すき間のない絵は、透明の情報を外して速くする
+                flat = pygame.Surface(size, depth=32)
+                flat.blit(img, (0, 0))
+                img = flat
+            elif img:
+                img.set_alpha(255, pygame.RLEACCEL)
+            pen.pics[key] = img
+        img = pen.pics[key]
+        if not img:
+            pen.surf.fill((232, 220, 244)) if name == "sky" else None
+            continue
+        x = -(round(t * speed * pen.s) % img.get_width())
+        while x < pen.r(w):
+            pen.surf.blit(img, (x, pen.r(top)))
+            x += img.get_width()
+    person(pen, "boy", w / 2 + 146, 588, 430, t, 0.36)
+    person(pen, "girl", w / 2 - 146, 630, 420, t)
+    pen.surf.set_clip(None)
+
+
+def draw_login(pen, st):
+    t, left = st.get("t", 0), W - 420
+    scene(pen, left, t)
+    pen.text(44, 68, "朝ランツアー", 52, INK, heavy=True)
+    pen.text(46, 116, "東京の名所をめぐる、朝ランのコースプランナー", 17)
+    pygame.draw.rect(pen.surf, WHITE, (pen.r(left), 0, pen.surf.get_width() - pen.r(left), pen.surf.get_height()))
+    x, w = left + 52, 316
+    pen.text(x, 160, "ようこそ", 30, heavy=True)
+    pen.text(x, 216, "ニックネーム", 14, SUB)
+    pen.box(x, 234, w, 54, WHITE, 14, (184, 166, 238), 2)
+    tx = pen.text(x + 16, 261, st["name_in"], 18) if st["name_in"] else x + 16
+    if st["typing"]:                            # 変換中の文字（下線つき）
+        end = pen.text(tx, 261, st["typing"], 18, SUB)
+        pen.line([(tx, 276), (end, 276)], 1.5, SUB)
+        tx = end
+    if not st["name_in"] and not st["typing"]:
+        pen.text(x + 20, 261, "例）ゆうき", 18, (167, 157, 185))
+    if int(t * 2) % 2 == 0:
+        pen.line([(tx + 1, 249), (tx + 1, 273)], 2, (150, 126, 222))
+    pen.text(x, 318, "走りたい距離", 14, SUB)
+    pen.box(x, 336, w, 54, SOFT, 27)
+    buttons = pen.stepper(x + 8, 363, w - 16, f"{st['target']} km", ("target", 1), 22, WHITE)
+    buttons.append((pen.button(x, 418, w, 56, "はじめる", True, 18), ("login",)))
+    pen.text(x + w / 2, 502, "ゲストではじめる", 15, BLUE_INK, "c")
+    buttons.append((pygame.Rect(x + 60, 486, w - 120, 32), ("guest",)))
+    pen.text(x + w / 2, 546, "名前は画面に出すだけ。保存も送信もしない", 13, SUB, "c")
+    return buttons
 
 
 # ---------- 地図 ----------
-def map_view(fonts):
-    """地図の背景から、名所のまわりだけ切りぬいて、スマホの幅に小さくした絵（1回だけ作る）。"""
-    if "phone" not in _map_cache:
-        pts = [to_screen(s) for s in SPOTS]
-        left, top = min(x for x, _ in pts) - 36, min(y for _, y in pts) - 36
-        crop = pygame.Rect(left, top, max(x for x, _ in pts) + 120 - left, max(y for _, y in pts) + 66 - top)
-        f = CARD_W / crop.w
-        img = pygame.transform.smoothscale(map_surface(fonts).subsurface(crop), (CARD_W, round(crop.h * f)))
-        img = img.convert_alpha()
-        mask = pygame.Surface(img.get_size(), pygame.SRCALPHA)
-        pygame.draw.rect(mask, (255, 255, 255, 255), mask.get_rect(), border_radius=16)
-        img.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)     # 角を丸くする
-        _map_cache["phone"] = (img, crop, f)
-    return _map_cache["phone"]
+def map_box(w, h):
+    """名所が全部入る四角（地図の目もり）を、画面の形に合わせて広げて返す。(左, 上, 1目もりの大きさ)"""
+    xs, ys = [s[1] for s in SPOTS], [s[2] for s in SPOTS]
+    left, right, top, bottom = min(xs) - 1, max(xs) + 2.6, min(ys) - 1.1, max(ys) + 1.7
+    size = min(w / (right - left), h / (bottom - top))
+    return (left + right) / 2 - w / size / 2, (top + bottom) / 2 - h / size / 2, size
 
 
-def phone_course(surf, fonts, points, color, km_px):
-    """bitDP のコース（白いふち・進む向きの矢印・1kmごとの標識）。"""
-    pygame.draw.lines(surf, WHITE, False, points, 8)
-    pygame.draw.lines(surf, color, False, points, 5)
-    for (x, y), a in walk(points, 46):
-        tip = (x + 4 * math.cos(a), y + 4 * math.sin(a))
-        left = (x + 5 * math.cos(a + 2.5), y + 5 * math.sin(a + 2.5))
-        right = (x + 5 * math.cos(a - 2.5), y + 5 * math.sin(a - 2.5))
-        pygame.draw.lines(surf, WHITE, False, [left, tip, right], 2)
-    for k, ((x, y), _) in enumerate(walk(points, km_px), start=1):
-        pygame.draw.circle(surf, DARK, (int(x), int(y)), 8)
-        pygame.draw.circle(surf, LIME, (int(x), int(y)), 8, 2)
-        t = fonts["micro"].render(str(k), True, LIME)
-        surf.blit(t, t.get_rect(center=(int(x), int(y) + 1)))
+def map_picture(pen, w, h):
+    """地図の背景（1回だけ描いて、とっておく）。2倍の大きさで描いて小さくするので、道の線がなめらかになる。"""
+    key = ("map", w, h)
+    if key in pen.pics:
+        return pen.pics[key]
+    left, top, size = map_box(w, h)
+    k = size * pen.s * 2
+    big = pygame.Surface((pen.r(w) * 2, pen.r(h) * 2), depth=32)
+    big.fill(LAND)
+    if os.path.exists(MAP_FILE):
+        with open(MAP_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+
+        def pts(line):
+            return [((x - left) * k, (y - top) * k) for x, y in line]
+        for name, color in (("parks", PARK), ("water", WATER)):
+            for poly in data[name]:
+                if len(poly) > 2:
+                    pygame.draw.polygon(big, color, pts(poly))
+        lines = [(WATER, 3, data["rivers"]), (RAIL, 2, data["rail"])]
+        lines += [(*ROAD_STYLE[level], data["roads"][level]) for level in (3, 2, 1, 0)]    # 細い道から描いて、太い道を上にのせる
+        for color, width, group in lines:
+            px = max(1, round(width * k / 40))
+            for line in group:
+                pygame.draw.lines(big, color, False, pts(line), px)
+                if px > 4:
+                    for p in pts(line):         # 曲がり角のすき間をうめる
+                        pygame.draw.circle(big, color, p, px // 2)
+    img = pygame.transform.smoothscale(big, (pen.r(w), pen.r(h)))
+    keep, pen.surf = pen.surf, img
+    for name, lat, lon, color in AREA_NAMES:
+        x, y = from_latlon(lat, lon)
+        pen.text((x - left) * size, (y - top) * size, name, 13, color, "c")
+    pen.surf = keep
+    pen.pics[key] = img
+    return img
 
 
-def legend_items(with_greedy):
-    items = [("line", BLUE, "bitDP のコース")]
-    if with_greedy:
-        items.append(("dash", ROUTE["貪欲法"], "貪欲法のコース"))
-    return items + [("km", LIME, "1kmごと"), ("sg", DARK, "東京駅（スタート・ゴール）"),
-                    ("pick", BLUE, "選んだ名所（数字は回る順番）"), ("plus", GRAY, "選んでいない名所")]
+def walk(points, every):
+    """折れ線の上を歩き、every ごとに (位置, 向きの角度) を返す。矢印や1kmの印に使う。"""
+    out, left = [], every
+    for (x1, y1), (x2, y2) in zip(points, points[1:]):
+        seg = math.dist((x1, y1), (x2, y2))
+        pos = 0.0
+        while seg - pos >= left:
+            pos += left
+            t = pos / seg
+            out.append(((x1 + (x2 - x1) * t, y1 + (y2 - y1) * t), math.atan2(y2 - y1, x2 - x1)))
+            left = every
+        left -= seg - pos
+    return out
 
 
-def legend_mark(surf, kind, color, x, cy):
-    """凡例の小さい絵（線・点線・丸）。"""
-    if kind == "line":
-        pygame.draw.line(surf, color, (x, cy), (x + 20, cy), 5)
-    elif kind == "dash":
-        dashed(surf, color, [(x, cy), (x + 22, cy)], 4, dash=7, gap=4)
-    elif kind == "km":
-        pygame.draw.circle(surf, DARK, (x + 9, cy), 7)
-        pygame.draw.circle(surf, LIME, (x + 9, cy), 7, 2)
-    elif kind in ("sg", "pick"):
-        pygame.draw.circle(surf, color, (x + 9, cy), 8)
-    else:
-        pygame.draw.circle(surf, color, (x + 9, cy), 7, 2)
+def order_of(st, key="2"):
+    """名所の番号 → 回る順番"""
+    numbers = sorted(st["chosen"])
+    return {numbers[i]: o for o, i in enumerate(st["results"][key]["route"][:-1])}
 
 
-def map_card(surf, fonts, y, st, busy, with_greedy):
-    """地図のカード。名所の丸は、タップで追加・外すボタンにもなる。[(四角, やること)], 高さ を返す。"""
-    img, crop, f = map_view(fonts)
-    chosen, results = st["chosen"], st["results"]
-    tiny = fonts["tiny"]
-    # 凡例の並び方を先に決めて、カードの高さを出す
-    rows, line, x = [], [], 0
-    for item in legend_items(with_greedy):
-        w = 30 + tiny.size(item[2])[0] + 12
-        if x + w > CARD_W - 24:
-            rows.append(line)
-            line, x = [], 0
-        line.append(item)
-        x += w
-    rows.append(line)
-    h = img.get_height() + 12 + len(rows) * 22 + 8
-    card(surf, (CARD_X, y, CARD_W, h))
-    surf.blit(img, (CARD_X, y))
-    area = pygame.Rect(CARD_X, y, CARD_W, img.get_height())
-    surf.set_clip(area)
+def draw_map(pen, st, x, y, w, h, key, course=True, busy=False):
+    """地図を1枚描く。key: "2"=bitDP "1"=貪欲法。course=True なら名前と1kmの印も出し、丸がボタンになる。"""
+    pen.surf.blit(map_picture(pen, w, h), (pen.r(x), pen.r(y)))
+    left, top, size = map_box(w, h)
 
-    def P(spot):                                # 地図の目もり → このカードの中の位置
-        sx, sy = to_screen(spot)
-        return (CARD_X + (sx - crop.x) * f, y + (sy - crop.y) * f)
-
-    numbers = sorted(chosen)
-    if not busy and len(numbers) >= 2:
-        if with_greedy:
-            pts = [P(SPOTS[numbers[i]]) for i in results["1"]["route"]]
-            dashed(surf, WHITE, pts, 7, dash=10, gap=6)
-            dashed(surf, ROUTE["貪欲法"], pts, 4, dash=10, gap=6)
-        phone_course(surf, fonts, [P(SPOTS[numbers[i]]) for i in results["2"]["route"]], BLUE,
-                     UNIT / KM_PER_UNIT * f)
-    order_of = {} if busy else {numbers[i]: o for o, i in enumerate(results["2"]["route"][:-1])}
-    buttons = []
-    for s, spot in enumerate(SPOTS):
-        x, cy = P(spot)
-        picked = s in chosen
-        if s == 0:
-            pygame.draw.circle(surf, WHITE, (x, cy), 13)
-            pygame.draw.circle(surf, DARK, (x, cy), 11)
-            mark, fg = "S", LIME
-        elif picked:
-            pygame.draw.circle(surf, WHITE, (x, cy), 11)
-            pygame.draw.circle(surf, BLUE, (x, cy), 9)
-            mark, fg = str(order_of.get(s, "")), WHITE
+    def at(spot):
+        return x + (spot[1] - left) * size, y + (spot[2] - top) * size
+    numbers, color = sorted(st["chosen"]), BLUE if key == "2" else ORANGE
+    points = [] if busy else [at(SPOTS[numbers[i]]) for i in st["results"][key]["route"]]
+    pen.surf.set_clip((pen.r(x), pen.r(y), pen.r(w), pen.r(h)))
+    if len(numbers) >= 2 and points:
+        pen.line(points, 10, WHITE)
+        pen.line(points, 6, color, None if key == "2" else (12, 9))
+        if key == "2":
+            for (px, py), a in walk(points, 52):        # 進む向き
+                pen.line([(px + 5 * math.cos(a + d), py + 5 * math.sin(a + d)) if d else (px + 4 * math.cos(a), py + 4 * math.sin(a))
+                          for d in (2.5, 0, -2.5)], 1.8, WHITE)
+        if course:
+            for n, ((px, py), _) in enumerate(walk(points, size / KM_PER_UNIT), start=1):   # 1kmごとの印
+                pen.circle(px, py, 10, DARK, LEMON)
+                pen.text(px, py, str(n), 11, LEMON, "c")
+    order, buttons, places = {} if busy else order_of(st, key), [], []
+    for i, spot in enumerate(SPOTS):
+        px, py = at(spot)
+        on = i in st["chosen"]
+        if not on and not course:
+            continue
+        radius = 13 if i == 0 else 12 if course else 11
+        if on:
+            pen.circle(px, py, radius + 2, DARK if i == 0 else BLUE_INK if key == "2" else ORANGE_INK, WHITE)
         else:
-            pygame.draw.circle(surf, WHITE, (x, cy), 9)
-            pygame.draw.circle(surf, GRAY, (x, cy), 9, 2)
-            mark, fg = "+", GRAY
-        t = fonts["micro"].render(mark, True, fg)
-        surf.blit(t, t.get_rect(center=(x, cy + 1)))
-        label = fonts["micro"].render(spot[0], True, WHITE if picked else DARK)
-        pill(surf, (x + 12, cy - 8, label.get_width() + 8, 15), DARK if picked else WHITE, radius=5)
-        surf.blit(label, (x + 16, cy - 7))
-        if s:
-            buttons.append((pygame.Rect(x - 14, cy - 14, 28, 28), ("toggle", s)))
-    km_px = UNIT / KM_PER_UNIT * f              # 縮尺（1km）と方位
-    pill(surf, (area.x + 10, area.bottom - 30, km_px + 16, 22), WHITE, radius=7)
-    pygame.draw.line(surf, DARK, (area.x + 18, area.bottom - 14), (area.x + 18 + km_px, area.bottom - 14), 3)
-    surf.blit(fonts["micro"].render("1 km", True, INK), (area.x + 18 + km_px / 2 - 10, area.bottom - 28))
-    pygame.draw.circle(surf, WHITE, (area.right - 22, area.y + 22), 14)
-    pygame.draw.polygon(surf, RED, [(area.right - 22, area.y + 10), (area.right - 27, area.y + 22),
-                                    (area.right - 17, area.y + 22)])
-    surf.blit(fonts["micro"].render("N", True, INK), (area.right - 25, area.y + 22))
-    credit = fonts["micro"].render("地図データ © OpenStreetMap contributors", True, INK)
-    pill(surf, (area.right - credit.get_width() - 14, area.bottom - 20, credit.get_width() + 8, 15), WHITE, radius=4)
-    surf.blit(credit, (area.right - credit.get_width() - 10, area.bottom - 19))
-    surf.set_clip(None)
-    ly = area.bottom + 12
-    for line in rows:                           # 凡例
-        x = CARD_X + 14
-        for kind, color, text in line:
-            legend_mark(surf, kind, color, x, ly + 8)
-            surf.blit(tiny.render(text, True, INK), (x + 26, ly))
-            x += 30 + tiny.size(text)[0] + 12
-        ly += 22
-    return buttons, h
+            pen.circle(px, py, radius, WHITE, GRAY)
+        pen.text(px, py, "S" if i == 0 else str(order.get(i, "")) if on else "+", 13,
+                 LEMON if i == 0 else WHITE if on else SUB, "c")
+        places.append((spot[0], px, py, on))
+        if i and course:
+            buttons.append((pygame.Rect(px - 17, py - 17, 34, 34), ("toggle", i)))
+    if course:                                  # 名所の名前。ほかの丸や名前と重ならない側（右・左・下・上）に置く
+        used = [pygame.Rect(px - 13, py - 13, 26, 26) for _, px, py, _ in places]
+        for name, px, py, on in places:
+            tw = pen.width(name, 13) + 12
+            sides = [(px + 16, py - 10), (px - 16 - tw, py - 10), (px - tw / 2, py + 16), (px - tw / 2, py - 36)]
+
+            def hit(p):
+                r = pygame.Rect(p[0], p[1], tw, 20)
+                over = [r.clip(u) for u in used]
+                return sum(c.w * c.h for c in over) + (500 if p[0] < x + 4 or p[0] + tw > x + w - 4 else 0)
+            lx, ly = min(sides, key=hit)
+            used.append(pygame.Rect(lx, ly, tw, 20))
+            pen.box(lx, ly, tw, 20, DARK if on else WHITE, 7)
+            pen.text(lx + 6, ly + 10, name, 13, WHITE if on else DARK)
+    km = size / KM_PER_UNIT                     # 縮尺・方位・クレジット
+    pen.box(x + 10, y + h - 36, km + 18, 27, WHITE, 8)
+    pen.line([(x + 19, y + h - 15), (x + 19 + km, y + h - 15)], 3, DARK)
+    pen.text(x + 19 + km / 2, y + h - 26, "1 km", 12, DARK, "c")
+    pen.circle(x + w - 24, y + 24, 16, WHITE)
+    pen.poly([(x + w - 24, y + 11), (x + w - 30, y + 24), (x + w - 18, y + 24)], RED)
+    pen.text(x + w - 24, y + 31, "N", 12, DARK, "c")
+    credit = "© OpenStreetMap contributors"
+    cw = pen.width(credit, 11)
+    pen.box(x + w - cw - 14, y + h - 22, cw + 9, 17, WHITE, 4)
+    pen.text(x + w - cw - 10, y + h - 13.5, credit, 11, DARK)
+    pen.surf.set_clip(None)
+    return buttons, points
+
+
+def legend(pen, x, y, kinds, gap=20, short=False):
+    """色と記号の説明。"""
+    names = {"line": "bitDP のコース", "dash": "貪欲法のコース", "km": "1kmごと", "sg": "東京駅（スタート・ゴール）",
+             "pick": "選んだ名所（数字は回る順番）", "plus": "選んでいない名所"}
+    if short:
+        names.update(sg="スタート・ゴール", pick="名所（数字は順番）")
+    for kind in kinds:
+        if kind == "line":
+            pen.line([(x + 3, y), (x + 21, y)], 5, BLUE)
+        elif kind == "dash":
+            pen.line([(x + 3, y), (x + 21, y)], 5, ORANGE, (4, 9))
+        elif kind == "km":
+            pen.circle(x + 14, y, 8, DARK, LEMON)
+        elif kind == "plus":
+            pen.circle(x + 14, y, 8, WHITE, GRAY)
+        else:
+            pen.circle(x + 14, y, 8, DARK if kind == "sg" else BLUE_INK)
+        x = pen.text(x + 29, y, names[kind], 13) + gap
+    return x
 
 
 # ---------- ページ1: コースを作る ----------
-def page_course(surf, fonts, st, busy):
+def page_course(pen, st, busy):
     results, pace, target, chosen = st["results"], st["pace"], st["target"], st["chosen"]
-    buttons, y = [], 14
+    side, mw = 372, PAGE_W - 372 - 18
+    pen.card(X0, Y0, mw, PAGE_H)
+    buttons, _ = draw_map(pen, st, X0 + 1, Y0 + 12, mw - 2, PAGE_H - 54, "2", True, busy)
+    legend(pen, X0 + 12, Y0 + PAGE_H - 21, ["line", "km", "sg", "pick"], 16, True)
+    x, y = X0 + mw + 18, Y0
     km = results["2"]["km"]
-    total = round(run_minutes(km, pace) * 60)
-    _, kind = judge(km, target)
-    pygame.draw.rect(surf, SHADOW, (CARD_X, y + 3, CARD_W, 178), border_radius=16)   # 今日のコース（いちばん上のカード）
-    gradient(surf, (CARD_X, y, CARD_W, 178), [(255, 214, 226), (220, 207, 248), (201, 230, 251)])
-    x = CARD_X + 18
-    surf.blit(fonts["small"].render(f"おはよう、{st['name']}さん", True, (208, 98, 138)), (x, y + 14))
-    surf.blit(fonts["tiny"].render(f"今日のコース（{len(chosen) - 1}か所を回って東京駅にもどる）", True, SUB), (x, y + 34))
-    v = fonts["num"].render(f"{km:.1f}", True, INK)
-    surf.blit(v, (x, y + 52))
-    surf.blit(fonts["mid"].render("km", True, SUB), (x + v.get_width() + 6, y + 70))
+    total, (_, kind) = round(run_minutes(km, pace)), judge(km, target)
+    pen.gradient(x, y, side, 142, [(255, 219, 229), (226, 215, 250), (211, 234, 252)], 18)      # 今日のコース
+    pen.text(x + 20, y + 22, f"{st['name']}さんの今日のコース", 14, SUB)
+    end = pen.text(x + 19, y + 60, f"{km:.1f}", 44, heavy=True)
+    pen.text(end + 6, y + 70, "km", 18)
     short = {"good": "ちょうどいい", "short": f"あと {target - km:.1f}km 走れる", "over": f"{km - target:.1f}km オーバー"}[kind]
-    t = fonts["small"].render(short, True, INK)
-    pill(surf, (CARD_X + CARD_W - t.get_width() - 34, y + 64, t.get_width() + 20, 28), JUDGE_COLOR[kind], WHITE, radius=14)
-    surf.blit(t, (CARD_X + CARD_W - t.get_width() - 24, y + 69))
-    stats = [("予想タイム", f"{total // 3600}:{total % 3600 // 60:02d}"), ("ペース", f"{pace // 60}'{pace % 60:02d}\"/km"),
-             ("カロリー", f"{calories(km):.0f}kcal")]
-    for i, (label, value) in enumerate(stats):
-        sx = x + i * 118
-        surf.blit(fonts["tiny"].render(label, True, SUB), (sx, y + 108))
-        surf.blit(fonts["big"].render(value, True, INK), (sx, y + 124))
-    bar = pygame.Rect(x, y + 158, CARD_W - 36, 8)
-    pygame.draw.rect(surf, (255, 252, 253), bar, border_radius=4)
-    fill = min(1.0, km / target) if target else 0
-    pygame.draw.rect(surf, JUDGE_COLOR[kind], (bar.x, bar.y, max(8, int(bar.w * fill)), 8), border_radius=4)
-    y += 194
-
-    y = section(surf, fonts, y, "コースの地図", "丸をタップで追加・外す")
-    b, h = map_card(surf, fonts, y, st, busy, with_greedy=False)
-    buttons += b
-    y += h + 18
-
-    y = section(surf, fonts, y, "行きたい名所", "数字は回る順番")
-    numbers = sorted(chosen)
-    order_of = {} if busy else {numbers[i]: o for o, i in enumerate(results["2"]["route"][:-1])}
-    row_h = 44
-    card(surf, (CARD_X, y, CARD_W, row_h * len(SPOTS)))
-    for s, spot in enumerate(SPOTS):
-        ry = y + s * row_h
-        cy = ry + row_h // 2
-        picked = s in chosen
-        if s:
-            pygame.draw.line(surf, SOFT, (CARD_X + 50, ry), (CARD_X + CARD_W - 14, ry))
-        if s == 0:
-            pygame.draw.circle(surf, DARK, (CARD_X + 26, cy), 12)
-            mark, fg = "S", LIME
-        elif picked:
-            pygame.draw.circle(surf, BLUE, (CARD_X + 26, cy), 12)
-            mark, fg = str(order_of.get(s, "")), WHITE
-        else:
-            pygame.draw.circle(surf, GRAY, (CARD_X + 26, cy), 12, 2)
-            mark, fg = "", GRAY
-        t = fonts["tiny"].render(mark, True, fg)
-        surf.blit(t, t.get_rect(center=(CARD_X + 26, cy + 1)))
-        surf.blit(fonts["mid"].render(spot[0], True, INK if picked else SUB), (CARD_X + 50, cy - 11))
-        if s == 0:
-            t = fonts["tiny"].render("スタート・ゴール", True, SUB)
-            surf.blit(t, (CARD_X + CARD_W - t.get_width() - 16, cy - 7))
-            continue
-        sw = pygame.Rect(CARD_X + CARD_W - 62, cy - 13, 46, 26)          # スイッチ（オン = 青）
-        pygame.draw.rect(surf, (159, 188, 246) if picked else (230, 224, 236), sw, border_radius=13)
-        pygame.draw.circle(surf, WHITE, (sw.right - 13 if picked else sw.x + 13, cy), 10)
-        buttons.append((pygame.Rect(CARD_X, ry, CARD_W, row_h), ("toggle", s)))
-    y += row_h * len(SPOTS) + 18
-
-    y = section(surf, fonts, y, "設定")
-    card(surf, (CARD_X, y, CARD_W, 120))
-    surf.blit(fonts["mid"].render("走りたい距離", True, INK), (CARD_X + 16, y + 18))
-    buttons += stepper(surf, fonts, CARD_X + CARD_W - 100, y + 30, f"{target}km", ("target", 1))
-    pygame.draw.line(surf, SOFT, (CARD_X + 16, y + 60), (CARD_X + CARD_W - 16, y + 60))
-    surf.blit(fonts["mid"].render("ペース", True, INK), (CARD_X + 16, y + 78))
-    surf.blit(fonts["tiny"].render("1kmあたり", True, SUB), (CARD_X + 70, y + 82))
-    buttons += stepper(surf, fonts, CARD_X + CARD_W - 100, y + 90, f"{pace // 60}'{pace % 60:02d}\"", ("pace", PACE_STEP))
-    y += 136
-    buttons.append((wide_button(surf, fonts, (CARD_X, y, CARD_W, 48), "おまかせで選ぶ", ORANGE, INK), ("auto",)))
-    surf.blit(fonts["tiny"].render("走りたい距離に合わせて、名所を選んでくれる", True, SUB), (CARD_X + 70, y + 54))
-    y += 76
-    buttons.append((wide_button(surf, fonts, (CARD_X, y, CARD_W, 44), "全部外す", WHITE, INK, SHADOW), ("clear",)))
-    return buttons, y + 64
+    cw = pen.width(short, 15) + 28
+    pen.box(x + side - 18 - cw, y + 46, cw, 32, JUDGE_COLOR[kind], 16)
+    pen.text(x + side - 18 - cw / 2, y + 62, short, 15, INK, "c")
+    for dx, label, value in ((20, "予想タイム", f"{total // 60}時間{total % 60:02d}分"), (156, "名所", f"{len(chosen) - 1}か所"),
+                             (250, "カロリー", f"{calories(km):.0f}kcal")):
+        pen.text(x + dx, y + 98, label, 13, SUB)
+        pen.text(x + dx, y + 120, value, 19)
+    y += 152
+    order, half = {} if busy else order_of(st), (side - 8) / 2
+    for i in range(1, len(SPOTS)):              # 名所のボタン（2列）
+        bx, by, on = x + (i - 1) % 2 * (half + 8), y + (i - 1) // 2 * 39, i in chosen
+        pen.box(bx, by, half, 34, PALE if on else WHITE, 17, (169, 196, 248) if on else LINE, 2)
+        pen.circle(bx + 18, by + 17, 12, BLUE_INK if on else WHITE, None if on else GRAY)
+        pen.text(bx + 18, by + 17, str(order.get(i, "")) if on else "+", 13, WHITE if on else SUB, "c")
+        pen.text(bx + 37, by + 17, SPOTS[i][0], 14, INK if on else SUB)
+        buttons.append((pygame.Rect(bx, by, half, 36), ("toggle", i)))
+    y += (len(SPOTS) // 2) * 39 + 6
+    for bx, label, value, act in ((x, "走りたい距離", f"{target}km", ("target", 1)),
+                                  (x + half + 8, "1kmのペース", f"{pace // 60}'{pace % 60:02d}\"", ("pace", PACE_STEP))):
+        pen.card(bx, y, half, 66)
+        pen.text(bx + half / 2, y + 14, label, 13, SUB, "c")
+        buttons += pen.stepper(bx + 10, y + 42, half - 20, value, act)
+    y = Y0 + PAGE_H - 46
+    buttons.append((pen.button(x, y, 216, 46, "おまかせで選ぶ", True, 16), ("auto",)))
+    buttons.append((pen.button(x + 226, y, side - 226, 46, "全部外す"), ("clear",)))
+    return buttons
 
 
 # ---------- ページ2: 2つを比べる ----------
-def page_compare(surf, fonts, st, busy):
-    results, pace, chosen = st["results"], st["pace"], st["chosen"]
-    buttons, y = [], 14
-    y = para(surf, fonts["small"], f"同じ{len(chosen)}か所を、bitDP と貪欲法の両方に渡して比べた。", CARD_X + 4, y,
-             CARD_W, SUB)
-    y += 6
-    b, h = map_card(surf, fonts, y, st, busy, with_greedy=True)
-    buttons += b
-    y += h + 18
-    y = section(surf, fonts, y, "くらべた結果", "◎ がいいほう")
-    card(surf, (CARD_X, y, CARD_W, 210))
-    cols = {"2": CARD_X + 150, "1": CARD_X + 262}
-    for key, cx in cols.items():
-        name = ALGORITHMS[key][0]
-        surf.blit(fonts["mid"].render(name, True, ROUTE[name]), (cx, y + 16))
-        if key == "2":
-            pygame.draw.line(surf, BLUE, (cx, y + 42), (cx + 56, y + 42), 4)
-        else:
-            dashed(surf, ROUTE[name], [(cx, y + 42), (cx + 56, y + 42)], 4, dash=8, gap=5)
-    rows = [("距離", "km", lambda r: r["km"], "{:.1f}"),
-            ("予想タイム", "分", lambda r: run_minutes(r["km"], pace), "{:.0f}"),
+RACE_SEC = 9                                    # 長いほうのコースを走り終わるまでの秒数
+
+
+def page_compare(pen, st, busy):
+    results, pace = st["results"], st["pace"]
+    diff = results["1"]["km"] - results["2"]["km"]
+    pen.gradient(X0, Y0, PAGE_W, 66, [(255, 227, 234), (231, 222, 251)], 18)
+    if len(st["chosen"]) < 2:
+        pen.text(X0 + 22, Y0 + 33, "名所を選ぶと比べられる", 24, heavy=True)
+    elif diff < 0.05:
+        pen.text(X0 + 22, Y0 + 33, "この名所だと、どっちも同じ長さ", 24, heavy=True)
+    else:
+        x = pen.text(X0 + 22, Y0 + 34, "bitDP のほうが ", 23, heavy=True)
+        x = pen.text(x, Y0 + 32, f"{diff:.1f}km", 32, BLUE_INK, heavy=True)
+        pen.text(x + 2, Y0 + 34, f"（{minutes_gap(results, pace)}分）短い", 23, heavy=True)
+    r = pen.button(X0 + PAGE_W - 162, Y0 + 10, 146, 46, "　走らせる", True, 16)
+    pen.poly([(r.x + 24, r.y + 15), (r.x + 24, r.y + 31), (r.x + 37, r.y + 23)], INK)
+    buttons = [(r, ("race",))]
+    top, h, mw = Y0 + 80, PAGE_H - 80 - 34, (PAGE_W - 250 - 32) / 2
+    race = st.get("race")
+    for i, (key, name, how, color, ink) in enumerate((("2", "bitDP", "全部の組み合わせから一番短く", BLUE, BLUE_INK),
+                                                      ("1", "貪欲法", "いつも一番近い所へ", ORANGE, ORANGE_INK))):
+        x = X0 + i * (mw + 16)
+        pen.card(x, top, mw, h)
+        pen.text(x + 16, top + 21, name, 19, ink, heavy=True)
+        pen.line([(x + 3, top + 42), (x + mw - 3, top + 42)], 4, color, None if key == "2" else (9, 8))
+        _, points = draw_map(pen, st, x + 1, top + 46, mw - 2, h - 60, key, False, busy)
+        km = results[key]["km"]
+        if race is not None and len(points) > 2:    # 走っている人。同じ速さなので、短いコースのほうが先に着く
+            far = max(v["km"] for v in results.values())
+            done = min(1.0, race / RACE_SEC * far / km)
+            rest, at = done * sum(math.dist(a, b) for a, b in zip(points, points[1:])), points[0]
+            for a, b in zip(points, points[1:]):
+                d = math.dist(a, b)
+                k = min(1.0, rest / d) if d else 0
+                at = (a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k)
+                if rest <= d:
+                    break
+                rest -= d
+            person(pen, "girl" if key == "2" else "boy", at[0], at[1] + 4, 84, race if done < 1 else 0.1)
+            how = f"{km * done:.1f}km" if done < 1 else f"ゴール！ {km:.1f}km・{run_minutes(km, pace):.0f}分"
+        pen.text(x + mw - 16, top + 22, how, 14, SUB if race is None else INK, "r")
+    x, ch = X0 + PAGE_W - 250, (h - 24) / 3
+    rows = [("コースの長さ", "km", lambda r: r["km"], "{:.1f}"), ("予想タイム", "分", lambda r: run_minutes(r["km"], pace), "{:.0f}"),
             ("計算時間", "ミリ秒", lambda r: r["sec"] * 1000, "{:.2f}")]
-    ry = y + 56
-    for label, unit, get, fmt in rows:
-        pygame.draw.line(surf, SOFT, (CARD_X + 16, ry), (CARD_X + CARD_W - 16, ry))
-        surf.blit(fonts["mid"].render(label, True, INK), (CARD_X + 16, ry + 12))
-        surf.blit(fonts["tiny"].render(unit, True, SUB), (CARD_X + 16, ry + 32))
-        if not busy:
-            best = min(get(r) for r in results.values())
-            for key, cx in cols.items():
-                v = get(results[key])
-                text = fmt.format(v) if v < 100 else f"{v:.0f}"
-                t = fonts["big"].render(text, True, INK)
-                surf.blit(t, (cx, ry + 14))
-                if abs(v - best) < (1e-9 if label == "計算時間" else 0.05):
-                    surf.blit(fonts["small"].render("◎", True, GREEN), (cx + t.get_width() + 4, ry + 18))
-        ry += 50
-    y += 226
-    y = section(surf, fonts, y, "わかったこと")
-    lines = [] if busy else [s for s in finding(results, pace).split("。") if s]
-    h = 24 + sum(len(wrap(fonts["small"], "・" + s, CARD_W - 36)) for s in lines) * 22
-    card(surf, (CARD_X, y, CARD_W, h))
-    ly = y + 12
-    for s in lines:
-        ly = para(surf, fonts["small"], "・" + s, CARD_X + 18, ly, CARD_W - 36, DARK, 22)
-    y += h + 18
-    buttons.append((wide_button(surf, fonts, (CARD_X, y, CARD_W, 46), "名所の数を変えても比べる　→", LAV, INK),
-                    ("page", 2)))
-    return buttons, y + 66
+    for i, (label, unit, get, fmt) in enumerate(rows):
+        y = top + i * (ch + 12)
+        pen.card(x, y, 250, ch)
+        pen.text(x + 16, y + 19, label, 13, SUB)
+        best, most = min(get(r) for r in results.values()), max(get(r) for r in results.values()) or 1
+        for j, (key, name, color, ink) in enumerate((("2", "bitDP", BLUE, BLUE_INK), ("1", "貪欲法", ORANGE, ORANGE_INK))):
+            v, ry = get(results[key]), y + 45 + j * (ch - 50) / 2
+            pen.text(x + 16, ry, name, 13, ink)
+            end = pen.text(x + 72, ry - 1, fmt.format(v) if v < 100 or unit != "ミリ秒" else f"{v:.0f}", 21)
+            pen.text(end + 4, ry + 2, unit, 13, SUB)
+            if fmt.format(v) == fmt.format(best):
+                pen.text(x + 226, ry, "◎", 17, GREEN_INK, "c")
+            pen.box(x + 16, ry + 15, max(4, 218 * v / most), 7, color, 3.5)
+    end = legend(pen, X0, Y0 + PAGE_H - 9, ["sg", "pick"])
+    end = pen.text(end + 6, Y0 + PAGE_H - 9, "◎", 15, GREEN_INK)
+    pen.text(end + 5, Y0 + PAGE_H - 9, "いいほう　　計算時間は動かすたびに少し変わる", 13)
+    return buttons
 
 
 # ---------- ページ3: 名所の数で比べる ----------
-def bar_chart(surf, fonts, rect, rows, index, fmt, title):
-    card(surf, rect)
-    surf.blit(fonts["mid"].render(title, True, INK), (rect.x + 16, rect.y + 14))
-    top = max(r[k][index] for r in rows for k in ALGORITHMS) * 1.15
-    base, gtop = rect.bottom - 40, rect.y + 52
-    height = base - gtop
+def bar_chart(pen, x, y, w, h, rows, index, title):
+    pen.card(x, y, w, h)
+    pen.text(x + 20, y + 26, title, 17)
+    most = max(r[k][index] for r in rows for k in ALGORITHMS) * 1.08
+    unit = 10 ** math.floor(math.log10(most / 4))       # 目もりを 5・50・300 のような、きりのいい数にする
+    top = 4 * unit * next(m for m in (1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10) if 4 * unit * m >= most)
+    base, height, gx = y + h - 58, h - 112, x + 62
     for i in range(5):                          # 目もり
-        v, yy = top * i / 4, base - height * i / 4
-        pygame.draw.line(surf, SOFT, (rect.x + 46, yy), (rect.right - 14, yy))
-        surf.blit(fonts["micro"].render(fmt.format(v), True, SUB), (rect.x + 12, yy - 6))
-    group = (rect.w - 46 - 14) / len(rows)
+        gy = base - height * i / 4
+        pen.line([(gx, gy), (x + w - 18, gy)], 1, LINE)
+        pen.text(gx - 8, gy, f"{top * i / 4:,.0f}", 13, SUB, "r")
+    group = (w - 80) / len(rows)
     for i, r in enumerate(rows):
-        gx = rect.x + 46 + i * group
-        for j, key in enumerate(("2", "1")):
-            v = r[key][index]
-            h = max(1, height * v / top)
-            pygame.draw.rect(surf, ROUTE[ALGORITHMS[key][0]], (gx + 2 + j * group * 0.42, base - h, group * 0.4, h),
-                             border_radius=2)
+        for j, (key, color) in enumerate((("2", BLUE), ("1", ORANGE))):
+            bar = max(2, height * r[key][index] / top)
+            pen.box(gx + i * group + group * (0.1 + 0.41 * j), base - bar, group * 0.39, bar, color, min(4, bar / 2))
         if index == 1 and r["2"][1] >= top * 0.12:
-            t = fonts["micro"].render(fmt.format(r["2"][1]), True, BLUE)
-            surf.blit(t, t.get_rect(midbottom=(gx + group * 0.25, base - height * r["2"][1] / top - 2)))
-        t = fonts["micro"].render(str(r["n"]), True, INK)
-        surf.blit(t, t.get_rect(center=(gx + group * 0.45, base + 10)))
-    surf.blit(fonts["micro"].render("名所の数（東京駅をふくむ）", True, SUB), (rect.x + 46, base + 22))
+            pen.text(gx + (i + 0.3) * group, base - height * r["2"][1] / top - 11, f"{r['2'][1]:.0f}", 13, BLUE_INK, "c")
+        pen.text(gx + (i + 0.5) * group, base + 15, str(r["n"]), 13, INK, "c")
+    pen.text(gx + (w - 80) / 2, base + 38, "名所の数（か所、東京駅をふくむ）", 13, SUB, "c")
 
 
-def chart_legend(surf, fonts, x, y):
-    for key in ("2", "1"):
-        name = ALGORITHMS[key][0]
-        pygame.draw.rect(surf, ROUTE[name], (x, y + 3, 12, 12), border_radius=2)
-        surf.blit(fonts["small"].render(name, True, INK), (x + 18, y))
-        x += 90
-
-
-def page_graph(surf, fonts, st, busy):
-    rows, y = st["rows"], 14
-    y = para(surf, fonts["small"], "東京駅＋ランダムに選んだ名所で、4〜15か所をそれぞれ3回ずつ計算した平均"
-                                   "（毎回同じ組み合わせになるようにしてある）。", CARD_X + 4, y, CARD_W - 8, SUB)
+def page_graph(pen, st, busy):
+    rows = st["rows"]
     if not rows:
-        return [], y + 40
-    y += 8
-    chart_legend(surf, fonts, CARD_X + 6, y)
-    y += 28
-    bar_chart(surf, fonts, pygame.Rect(CARD_X, y, CARD_W, 250), rows, 0, "{:.0f}", "コースの長さ（km）")
-    y += 266
-    bar_chart(surf, fonts, pygame.Rect(CARD_X, y, CARD_W, 250), rows, 1, "{:.0f}", "計算時間（ミリ秒）")
-    y += 270
-    y = section(surf, fonts, y, "わかったこと")
-    lines = sizes_finding(rows)
-    h = 24 + sum(len(wrap(fonts["small"], "・" + s, CARD_W - 36)) for s in lines) * 22
-    card(surf, (CARD_X, y, CARD_W, h))
-    ly = y + 12
-    for s in lines:
-        ly = para(surf, fonts["small"], "・" + s, CARD_X + 18, ly, CARD_W - 36, DARK, 22)
-    return [], y + h + 24
+        return []
+    first, second = sizes_finding(rows)
+    pen.gradient(X0, Y0, PAGE_W, 84, [(255, 227, 234), (231, 222, 251)], 18)
+    pen.text(X0 + 22, Y0 + 29, first, 19)
+    pen.text(X0 + 22, Y0 + 58, second, 15)
+    w, h = (PAGE_W - 18) / 2, PAGE_H - 98 - 34
+    bar_chart(pen, X0, Y0 + 98, w, h, rows, 0, "コースの長さ（km）")
+    bar_chart(pen, X0 + w + 18, Y0 + 98, w, h, rows, 1, "計算時間（ミリ秒）")
+    x, y = X0, Y0 + PAGE_H - 9
+    for name, color in (("bitDP", BLUE), ("貪欲法", ORANGE)):
+        pen.box(x, y - 7, 14, 14, color, 4)
+        x = pen.text(x + 21, y, name, 15) + 20
+    pen.text(x, y, "どっちにも同じ名所を渡している", 13, SUB)
+    return []
 
 
 # ---------- ページ4: 2倍・3倍にすると ----------
-def page_scale(surf, fonts, st, busy):
-    rows, y = st["scale"], 14
-    y = para(surf, fonts["small"], "同じ名所（一覧の上から5・10・15か所）で、3つのやり方の計算時間を測った。"
-                                   "数字は動かすたびに少し変わる。", CARD_X + 4, y, CARD_W - 8, SUB)
+def page_scale(pen, st, busy):
+    rows, buttons = st["scale"], []
     if not rows:
-        return [], y + 40
-    y += 10
-    logs = [math.log10(max(r[k][1], 1e-6)) for r in rows for k in ALGO_COLOR]
+        return []
+    style = {"貪欲法": (ORANGE, ORANGE_INK, "増えてもずっと一瞬"), "bitDP": (BLUE, BLUE_INK, "15か所くらいまでなら使える"),
+             "全探索": (PURPLE, PURPLE_INK, "3倍になると終わらない")}
+    logs = [math.log10(max(r[k][1], 1e-7)) for r in rows for k in style]
     low, high = min(logs), max(logs)
-    rule = {"貪欲法": "n × n 回くらい", "bitDP": "n × n × 2ⁿ 回くらい", "全探索": "(n−1)! 通りためす"}
-    for name, color in ALGO_COLOR.items():
-        h = 52 + 3 * 50
-        card(surf, (CARD_X, y, CARD_W, h))
-        pygame.draw.rect(surf, color, (CARD_X, y + 16, 5, 24), border_radius=2)
-        surf.blit(fonts["big"].render(name, True, color), (CARD_X + 18, y + 14))
-        surf.blit(fonts["tiny"].render(rule[name], True, SUB), (CARD_X + 30 + fonts["big"].size(name)[0], y + 20))
-        ry = y + 50
-        for i, r in enumerate(rows):
+    g, d = ([r[k][1] for r in rows] for k in ("貪欲法", "bitDP"))
+    d20 = d[2] * 2 ** 5 * (20 / 15) ** 2
+    why = {"貪欲法": f"毎回「残りの中で一番近い所」をさがすだけなので、n × n 回くらいで終わる。2倍で約{g[1] / g[0]:.0f}倍、3倍で約{g[2] / g[0]:.0f}倍。",
+           "bitDP": f"「どの名所を回ったか」が 2ⁿ 通りあるので、1か所増えると表が2倍になる。2倍で約{d[1] / d[0]:.0f}倍、3倍で約{d[2] / d[0]:,.0f}倍。"
+                    f"20か所だと{time_text(d20)}くらいの見こみ。",
+           "全探索": "並べ方が (n−1)! 通りあるので、1か所増えるたびに何倍にもなる（10→11か所で10倍）。15か所は、10か所の結果から計算した目安。"}
+    w, h = (PAGE_W - 32) / 3, PAGE_H - 34
+    for i, (name, (color, ink, say)) in enumerate(style.items()):
+        x = X0 + i * (w + 16)
+        pen.box(x, Y0, w, 40, color, 18)
+        pen.box(x, Y0 + 6, w, h - 6, WHITE, 14, LINE)
+        pen.text(x + 20, Y0 + 36, name, 22, ink, heavy=True)
+        pen.text(x + 20, Y0 + 66, say, 16)
+        y = Y0 + 90
+        for j, r in enumerate(rows):
             count, sec = r[name]
-            pygame.draw.line(surf, SOFT, (CARD_X + 16, ry), (CARD_X + CARD_W - 16, ry))
-            surf.blit(fonts["small"].render(f"{r['n']}か所", True, INK), (CARD_X + 18, ry + 8))
-            surf.blit(fonts["micro"].render(f"（{i + 1}倍）", True, SUB), (CARD_X + 18, ry + 28))
-            text = time_text(sec) + ("（目安）" if name == "全探索" and r["guess"] else "")
-            surf.blit(fonts["big"].render(text, True, INK), (CARD_X + 84, ry + 6))
-            surf.blit(fonts["micro"].render(f"計算 {count_text(count)}回", True, SUB), (CARD_X + 84, ry + 30))
-            bar_x, bar_w = CARD_X + 236, CARD_W - 236 - 16
-            k = (math.log10(max(sec, 1e-6)) - low) / (high - low or 1)
-            pygame.draw.rect(surf, SOFT, (bar_x, ry + 20, bar_w, 8), border_radius=4)
-            pygame.draw.rect(surf, color, (bar_x, ry + 20, max(8, int(bar_w * k)), 8), border_radius=4)
-            ry += 50
-        y += h + 12
-    surf.blit(fonts["micro"].render("棒の長さは時間の「桁」（10倍ごとに同じだけのびる）", True, SUB), (CARD_X + 6, y))
-    y += 26
-    g, d, a = ([r[k][1] for r in rows] for k in ("貪欲法", "bitDP", "全探索"))
-    found = [("貪欲法", f"名所が2倍で約{g[1] / g[0]:.0f}倍、3倍で約{g[2] / g[0]:.0f}倍。増えてもずっと一瞬で終わる。"),
-             ("bitDP", f"1か所増えるごとに約2倍。2倍（10か所）で約{d[1] / d[0]:.0f}倍、3倍（15か所）で約{d[2] / d[0]:,.0f}倍。"
-                       f"15か所の約{d[2]:.1f}秒がこの作品の限界くらい。"),
-             ("全探索", f"2倍（10か所）でもう約{a[1]:.0f}秒。3倍（15か所）だと{time_text(a[2])}かかるので使えない。")]
-    why = [("貪欲法", "毎回「残りの中で一番近い所」をさがすだけなので、n か所なら n × n 回くらいで終わる。"),
-           ("bitDP", "「どの名所を回ったか」の組み合わせが 2ⁿ 通りあるので、1か所増えると表が2倍になる。"),
-           ("全探索", "並べ方が (n−1)! 通りあるので、1か所増えるたびに何倍にもなる（10か所→11か所で10倍）。")]
-    for title, lines in (("わかったこと", found), ("どうしてこうなるか", why)):
-        y = section(surf, fonts, y, title)
-        h = 16 + sum(22 + len(wrap(fonts["small"], t, CARD_W - 36)) * 21 for _, t in lines)
-        card(surf, (CARD_X, y, CARD_W, h))
-        ly = y + 12
-        for name, text in lines:
-            surf.blit(fonts["small"].render(name, True, ALGO_COLOR[name]), (CARD_X + 18, ly))
-            ly = para(surf, fonts["small"], text, CARD_X + 18, ly + 22, CARD_W - 36, DARK, 21)
-        y += h + 18
-    return [], y + 6
+            pen.line([(x + 20, y), (x + w - 20, y)], 1, LINE)
+            pen.text(x + 20, y + 23, f"{r['n']}か所", 15)
+            pen.text(x + 20, y + 45, f"{j + 1}倍" if j else "もと", 13, SUB)
+            pen.text(x + 98, y + 22, time_text(sec), 21)
+            pen.text(x + 98, y + 46, f"計算 {count_text(count)}回" + ("（目安）" if name == "全探索" and r["guess"] else ""), 13, SUB)
+            k = (math.log10(max(sec, 1e-7)) - low) / (high - low or 1)
+            pen.box(x + 20, y + 62, w - 40, 8, SOFT, 4)
+            pen.box(x + 20, y + 62, max(8, (w - 40) * k), 8, color, 4)
+            y += 84
+        opened = i in st["open"]
+        a = [(0, -5), (0, 5), (8, 0)] if not opened else [(-1, -3), (9, -3), (4, 5)]
+        pen.poly([(x + 21 + px, y + 14 + py) for px, py in a], BLUE_INK)
+        pen.text(x + 36, y + 14, "どうして？", 14, BLUE_INK)
+        buttons.append((pygame.Rect(x + 14, y, 140, 30), ("open", i)))
+        if opened:
+            pen.para(x + 20, y + 42, why[name], 14, w - 38)
+    pen.text(X0, Y0 + PAGE_H - 9, "棒は、時間が10倍になるごとに同じだけのびる。同じ名所を3つのやり方に渡して測った。", 13, SUB)
+    return buttons
 
 
 # ---------- ページ5: 説明（選び方・使い方） ----------
-def page_explain(surf, fonts, st, busy):
-    buttons, y = [], 14
-    seg = pygame.Rect(CARD_X, y, CARD_W, 38)                # 上の切りかえ（選び方 / 使い方）
-    pill(surf, seg, (239, 230, 245), radius=19)
-    for i, name in enumerate(("アルゴリズムの選び方", "アプリの使い方")):
-        r = pygame.Rect(seg.x + 4 + i * (seg.w // 2 - 4), seg.y + 4, seg.w // 2 - 4, seg.h - 8)
-        if st["sub"] == i:
-            card(surf, r, WHITE, radius=15)
-        t = fonts["small"].render(name, True, INK if st["sub"] == i else SUB)
-        surf.blit(t, t.get_rect(center=r.center))
-        buttons.append((r, ("sub", i)))
-    y += 54
-    small, tiny = fonts["small"], fonts["tiny"]
-    if st["sub"] == 0:
-        tasks = [("A　道をさがす", GREEN, "スタートからゴールまでの道を見つける", "例）迷路、倉庫のロボット、避難の道",
-                  [("幅優先探索", "どのマスも同じ時間で通れるとき。通るマスが一番少ない道"),
-                   ("ダイクストラ法", "場所によって時間がちがうとき。一番早く着く道")]),
-                 ("B　回る順番を決める", BLUE, "いくつかの場所を全部回る順番を決める", "例）配達のルート、見回り、この朝ランツアー",
-                  [("全探索", "場所が少ない（8か所くらいまで）。全部ためすので必ず最短"),
-                   ("bitDP", "15か所くらいまでで、必ず最短がほしいとき"),
-                   ("貪欲法", "場所がもっと多いとき、すぐ答えがほしいとき")]),
-                 ("C　つながりを調べる", PURPLE, "どこまでつながっているかを調べる", "例）ネットワーク、停電がどこまで広がるか",
-                  [("深さ優先探索", "つながっている所を全部たどりたいとき"),
-                   ("幅優先探索", "近い順に、何段目かも知りたいとき")])]
-        y = section(surf, fonts, y, "どんなときに、どれを使う？", "後期の6つ")
-        for title, color, what, example, algos in tasks:
-            h = 86 + len(algos) * 62
-            r = card(surf, (CARD_X, y, CARD_W, h))
-            pygame.draw.rect(surf, color, (CARD_X, y + 16, 5, 24), border_radius=2)
-            surf.blit(fonts["big"].render(title, True, INK), (CARD_X + 18, y + 14))
-            if color == BLUE:
-                pygame.draw.rect(surf, BLUE, r, 3, border_radius=16)
-                t = tiny.render("この作品はここ", True, WHITE)
-                pill(surf, (r.right - t.get_width() - 30, y + 16, t.get_width() + 16, 22), BLUE, radius=11)
-                surf.blit(t, (r.right - t.get_width() - 22, y + 19))
-            surf.blit(small.render(what, True, INK), (CARD_X + 18, y + 44))
-            surf.blit(tiny.render(example, True, SUB), (CARD_X + 18, y + 64))
-            ay = y + 88
-            for name, when in algos:
-                pill(surf, (CARD_X + 12, ay, CARD_W - 24, 54), SOFT, radius=10)
-                surf.blit(small.render(name, True, color), (CARD_X + 24, ay + 6))
-                para(surf, tiny, when, CARD_X + 24, ay + 28, CARD_W - 48, DARK, 16)
-                ay += 62
-            y += h + 12
-        y += 6
-        y = section(surf, fonts, y, "この作品で bitDP を選んだ理由")
-        reasons = ["東京駅を出て、選んだ名所を全部回って戻ってくるので「回る順番を決める」タスク（B）になる。",
-                   "観光客といっしょに走るので、むだに遠回りしたくない。だから必ず最短になる bitDP にした。",
-                   "名所は多くても15か所。全探索だと約870億通りで終わらないけど、bitDP なら約1秒で出せる。",
-                   "貪欲法は、人が地図を見て「次は一番近い所」と決めるのに近いので、比べる相手にした。",
-                   "幅優先探索・ダイクストラ法は2つの地点の間の道を見つけるもので、順番は決められないので使っていない。"]
-        h = 16 + sum(len(wrap(small, t, CARD_W - 64)) * 21 + 10 for t in reasons)
-        card(surf, (CARD_X, y, CARD_W, h))
-        ly = y + 14
-        for n, text in enumerate(reasons, 1):
-            pygame.draw.circle(surf, BLUE, (CARD_X + 26, ly + 9), 10)
-            t = tiny.render(str(n), True, WHITE)
-            surf.blit(t, t.get_rect(center=(CARD_X + 26, ly + 10)))
-            ly = para(surf, small, text, CARD_X + 46, ly, CARD_W - 64, DARK, 21) + 10
-        return buttons, y + h + 24
+TASKS = [("A　道をさがす", GREEN, GREEN_INK, "迷路、倉庫のロボット、避難の道",
+          [("幅優先探索", "どのマスも同じ時間で通れるとき。マスが一番少ない道"), ("ダイクストラ法", "場所で時間がちがうとき。一番早く着く道")]),
+         ("B　回る順番を決める", BLUE, BLUE_INK, "配達のルート、見回り、朝ランツアー",
+          [("bitDP", "15か所くらいまで。必ず最短"), ("貪欲法", "もっと多いとき、すぐ答えがほしいとき"), ("全探索", "8か所くらいまで。全部ためして必ず最短")]),
+         ("C　つながりを調べる", PURPLE, PURPLE_INK, "ネットワーク、停電の広がり",
+          [("深さ優先探索", "つながっている所を全部たどるとき"), ("幅優先探索", "近い順に、何段目かも知りたいとき")])]
+WHYS = [("回る順番のタスク", "東京駅を出て、選んだ名所を全部回って戻ってくるので「回る順番を決める」タスク（B）になる。"),
+        ("遠回りしたくない", "観光客といっしょに走るので、むだに遠回りしたくない。だから必ず最短になる bitDP にした。"),
+        ("多くても15か所", "全探索だと約870億通りで終わらないけど、15か所までなら bitDP で出せる（約1秒）。"),
+        ("貪欲法と比べた理由", "貪欲法は、人が地図を見て「次は一番近い所」と決めるのに近いので、比べる相手にした。"),
+        ("ほかを使わない理由", "幅優先探索・ダイクストラ法は2つの地点の間の道を見つけるもので、回る順番は決められないので使っていない。")]
+OPS = [("地図の丸・名所のボタン", "行きたい名所を選ぶ・やめる"), ("−／＋（矢印キー）", "← → で距離、↑ ↓ でペース"), ("おまかせ（A キー）", "距離に合わせて名所を選ぶ"),
+       ("全部外す（C キー）", "東京駅だけにもどす"), ("走らせる（スペース）", "2つのコースを同じ速さで走る"), ("1〜5 キー / Esc", "ページを変える / 終わる")]
 
-    blocks = [("このアプリについて",
-               ["ホテルや旅行会社が、観光客と朝ランで東京の名所を回るコースを作るためのアプリ。",
-                "行きたい名所を選ぶと、東京駅から全部回って戻る一番短いコースが出る。",
-                "走りたい距離を決めておくと、そのコースがちょうどいいかも分かる。"]),
-              ("使っているアルゴリズム",
-               ["bitDP（第10回）… 回った名所の組み合わせごとに、一番短い長さを表にしていく。必ず最短になるけど、"
-                "名所が増えると計算に時間がかかる。",
-                "貪欲法（第9回）… 今いる場所から一番近い名所に順番に行く。すぐ出るけど、遠回りになることがある。",
-                "全探索（第8回）… 全部の順番をためす。bitDP の答えが本当に最短かを確かめるのに使った。"])]
-    for title, lines in blocks:
-        y = section(surf, fonts, y, title)
-        h = 14 + sum(len(wrap(small, t, CARD_W - 36)) * 21 + 6 for t in lines)
-        card(surf, (CARD_X, y, CARD_W, h))
-        ly = y + 12
-        for t in lines:
-            ly = para(surf, small, t, CARD_X + 18, ly, CARD_W - 36, DARK, 21) + 6
-        y += h + 16
-    y = section(surf, fonts, y, "地図の見かた")
-    items = legend_items(True)
-    card(surf, (CARD_X, y, CARD_W, 16 + len(items) * 30))
-    ly = y + 14
-    for kind, color, text in items:
-        legend_mark(surf, kind, color, CARD_X + 20, ly + 9)
-        surf.blit(small.render(text, True, INK), (CARD_X + 54, ly))
-        ly += 30
-    y += 32 + len(items) * 30
-    y = section(surf, fonts, y, "操作")
-    ops = [("名所の丸・一覧のスイッチ", "行きたい名所を選ぶ・やめる"), ("下のタブ", "ページを変える"),
-           ("−／＋（← → キー）", "走りたい距離を 1km ずつ"), ("−／＋（↑ ↓ キー）", "ペースを15秒ずつ"),
-           ("おまかせ（A キー）", "距離に合わせて名所を選ぶ"), ("全部外す（C キー）", "東京駅だけにもどす"),
-           ("スクロール", "上下に動かして続きを見る"), ("Esc キー", "終わる")]
-    card(surf, (CARD_X, y, CARD_W, 16 + len(ops) * 46))
-    ly = y + 12
-    for key, what in ops:
-        surf.blit(small.render(key, True, BLUE), (CARD_X + 18, ly))
-        surf.blit(tiny.render(what, True, INK), (CARD_X + 18, ly + 21))
-        ly += 46
-    y += 32 + len(ops) * 46
-    buttons.append((wide_button(surf, fonts, (CARD_X, y, CARD_W, 44), "ログアウト", WHITE, RED, (255, 208, 218)),
-                    ("logout",)))
-    return buttons, y + 64
+
+def page_explain(pen, st, busy):
+    buttons, w = [], (PAGE_W - 32) / 3
+    pen.box(X0, Y0, 336, 44, (239, 230, 245), 22)
+    for i, name in enumerate(("やり方の選び方", "アプリの使い方")):
+        if st["sub"] == i:
+            pen.box(X0 + 4 + i * 164, Y0 + 4, 164, 36, WHITE, 18)
+        pen.text(X0 + 86 + i * 164, Y0 + 22, name, 15, INK if st["sub"] == i else SUB, "c")
+        buttons.append((pygame.Rect(X0 + 4 + i * 164, Y0 + 2, 164, 40), ("sub", i)))
+    y = Y0 + 60
+
+    def head(x, y, h, color, fill=WHITE):       # 上に色の帯がついたカード
+        pen.box(x, y, w, 40, color, 18)
+        pen.box(x, y + 6, w, h - 6, fill, 14, LINE)
+    if st["sub"] == 0:
+        for i, (title, color, ink, example, algos) in enumerate(TASKS):
+            x = X0 + i * (w + 16)
+            head(x, y, 262, color, (243, 247, 255) if i == 1 else WHITE)
+            end = pen.text(x + 18, y + 32, title, 18)
+            if i == 1:
+                pen.box(end + 8, y + 21, 62, 22, BLUE_INK, 11)
+                pen.text(end + 39, y + 32, "この作品", 13, WHITE, "c")
+            pen.text(x + 18, y + 58, example, 14, SUB)
+            ty = y + 90
+            for name, when in algos:
+                pen.text(x + 18, ty, name, 15, ink)
+                ty = pen.para(x + 18, ty + 23, when, 14, w - 34, gap=21) + 11
+        y += 296
+        pen.text(X0, y, "bitDP を選んだ理由", 18)
+        bw = (PAGE_W - 40) / 5
+        for i, (title, _) in enumerate(WHYS):
+            on = st["why"] == i
+            pen.box(X0 + i * (bw + 10), y + 20, bw, 46, PALE if on else WHITE, 14, BLUE if on else LINE, 2)
+            pen.text(X0 + i * (bw + 10) + bw / 2, y + 43, title, 14, INK, "c")
+            buttons.append((pygame.Rect(X0 + i * (bw + 10), y + 20, bw, 46), ("why", i)))
+        pen.box(X0, y + 78, PAGE_W, 54, PALE, 14)
+        pen.text(X0 + 20, y + 105, WHYS[st["why"]][1], 15)
+        return buttons
+    pen.text(X0 + 2, y + 12, "ホテルや旅行会社が、観光客と朝ランで東京の名所を回るコースを作るためのアプリ。", 16)
+    y += 40
+    for i, (name, lesson, color, ink, text) in enumerate((
+            ("bitDP", "（第10回）", BLUE, BLUE_INK, "回った名所の組み合わせごとに、一番短い長さを表にしていく。必ず最短だけど、名所が増えると時間がかかる。"),
+            ("貪欲法", "（第9回）", ORANGE, ORANGE_INK, "今いる場所から一番近い名所に順番に行く。すぐ出るけど、遠回りになることがある。"),
+            ("全探索", "（第8回）", PURPLE, PURPLE_INK, "全部の順番をためす。bitDP の答えが本当に最短かを確かめるのに使った。"))):
+        x = X0 + i * (w + 16)
+        head(x, y, 140, color)
+        end = pen.text(x + 18, y + 32, name, 18, ink)
+        pen.text(end, y + 32, lesson, 13, SUB)
+        pen.para(x + 18, y + 62, text, 14, w - 34, gap=23)
+    y += 168
+    pen.text(X0, y, "操作", 18)
+    pen.card(X0, y + 18, PAGE_W, 118)
+    for i, (key, what) in enumerate(OPS):
+        x, oy = X0 + 20 + i % 3 * (PAGE_W / 3), y + 40 + i // 3 * 52
+        pen.text(x, oy, key, 15, BLUE_INK)
+        pen.text(x, oy + 22, what, 14)
+    y += 164
+    pen.text(X0, y, "地図の見かた", 18)
+    pen.card(X0, y + 18, PAGE_W, 48)
+    legend(pen, X0 + 14, y + 42, ["line", "dash", "km", "sg", "pick", "plus"], 16)
+    return buttons
 
 
 PAGE_FUNCS = [page_course, page_compare, page_graph, page_scale, page_explain]
 
 
-# ---------- 上と下（時計の行・題名・タブ） ----------
-def status_bar(screen, fonts, color):
-    """スマホの一番上の行（時計・電波・電池）。"""
-    screen.blit(fonts["small"].render("6:00", True, color), (26, 7))
-    x = PHONE_W - 76
-    for i in range(4):                          # 電波
-        pygame.draw.rect(screen, color, (x + i * 5, 18 - i * 3, 3, 4 + i * 3), border_radius=1)
-    pygame.draw.rect(screen, color, (PHONE_W - 50, 8, 26, 13), 2, border_radius=4)     # 電池
-    pygame.draw.rect(screen, color, (PHONE_W - 47, 11, 17, 7), border_radius=2)
-    pygame.draw.rect(screen, color, (PHONE_W - 23, 12, 3, 5), border_radius=1)
-
-
-def tab_icon(screen, fonts, kind, cx, cy, color):
-    """下のタブの小さい絵。"""
-    if kind == "pin":
-        pygame.draw.polygon(screen, color, [(cx - 7, cy - 2), (cx + 7, cy - 2), (cx, cy + 10)])
-        pygame.draw.circle(screen, color, (cx, cy - 3), 8)
-        pygame.draw.circle(screen, WHITE, (cx, cy - 3), 3)
-    elif kind == "vs":
-        pygame.draw.line(screen, color, (cx - 10, cy - 4), (cx + 8, cy - 4), 3)
-        pygame.draw.polygon(screen, color, [(cx + 10, cy - 4), (cx + 4, cy - 9), (cx + 4, cy + 1)])
-        pygame.draw.line(screen, color, (cx - 8, cy + 5), (cx + 10, cy + 5), 3)
-        pygame.draw.polygon(screen, color, [(cx - 10, cy + 5), (cx - 4, cy), (cx - 4, cy + 10)])
-    elif kind == "bars":
-        for i, h in enumerate((8, 13, 19)):
-            pygame.draw.rect(screen, color, (cx - 10 + i * 7, cy + 9 - h, 5, h), border_radius=1)
-    elif kind == "x3":
-        t = fonts["small"].render("×3", True, color)
-        screen.blit(t, t.get_rect(center=(cx, cy + 1)))
-    else:
-        pygame.draw.circle(screen, color, (cx, cy), 10, 2)
-        pygame.draw.circle(screen, color, (cx, cy - 5), 2)
-        pygame.draw.line(screen, color, (cx, cy - 1), (cx, cy + 5), 3)
-
-
-def nav_bar(screen, fonts, page):
-    """下のタブ。[(四角, やること)] を返す。"""
-    top = PHONE_H - NAV_H
-    pygame.draw.rect(screen, WHITE, (0, top, PHONE_W, NAV_H))
-    pygame.draw.line(screen, SHADOW, (0, top), (PHONE_W, top))
-    w = PHONE_W // len(TABS)
-    buttons = []
-    for i, (label, _, icon) in enumerate(TABS):
-        cx = i * w + w // 2
-        on = i == page
-        if on:                                  # 選んでいるタブは、ライムの丸い背景
-            pill(screen, (cx - 26, top + 8, 52, 30), PINK, radius=15)
-        tab_icon(screen, fonts, icon, cx, top + 23, INK if on else GRAY)
-        t = fonts["tiny"].render(label, True, INK if on else GRAY)
-        screen.blit(t, t.get_rect(center=(cx, top + 50)))
-        buttons.append((pygame.Rect(i * w, top, w, NAV_H), ("page", i)))
-    pygame.draw.rect(screen, INK, (PHONE_W // 2 - 60, PHONE_H - 9, 120, 4), border_radius=2)   # ホームバー
-    return buttons
-
-
-# ---------- ログイン画面（走る2人） ----------
-SKIN, FACE, EYE, CHEEK = (255, 225, 207), (255, 230, 214), (74, 64, 99), (255, 182, 200)
-RUNNERS = {   # 女の子と男の子の色
-    "girl": {"hair": (154, 102, 80), "shirt": (255, 182, 201), "bottom": (205, 189, 246), "shoe": (255, 159, 184)},
-    "boy": {"hair": (110, 76, 60), "shirt": (168, 228, 207), "bottom": (169, 203, 244), "shoe": (143, 182, 243)},
-}
-
-
-def draw_runner(screen, kind, cx, ground, t, scale=0.9):
-    """横から見た、走っている人を1人描く（右へ走る）。t（秒）で、ひざ・ひじが曲がりながら手足が動く。
-    (cx, ground) が足もとの真ん中。長さは「体の目もり」で、scale 倍して画面に描く。"""
-    c = RUNNERS[kind]
-    phase = t / 0.62 * 2 * math.pi + (1.3 if kind == "boy" else 0)    # 2人の足を少しずらす
-    rad = math.radians
-
-    def P(x, y):
-        return (cx + x * scale, ground + y * scale)
-
-    def toward(p, length, angle):              # angle は「真下から前（右）へ」の角度
-        return (p[0] + length * math.sin(angle), p[1] + length * math.cos(angle))
-
-    def line(a, b, width, color):
-        a, b = P(*a), P(*b)
-        pygame.draw.line(screen, color, a, b, max(1, round(width * scale)))
-        for q in (a, b):
-            pygame.draw.circle(screen, color, q, width * scale / 2)
-
-    def shade(color, k=0.88):                  # 奥の手足は少し暗くして、前後が分かるように
-        return tuple(round(v * k) for v in color)
-
-    hip = (0, -62 - 3 * math.cos(2 * phase))   # 1歩ごとに体が少し上下する
-    shoulder = (hip[0] + 7, hip[1] - 34)       # 少し前かがみ
-    head = (shoulder[0] + 5, shoulder[1] - 15)
-
-    def leg(ph, near):
-        a = rad(32) * math.sin(ph)             # 太もも: 前後にふる
-        k = rad(12 + 70 * (0.5 + 0.5 * math.cos(ph)) ** 2)   # ひざ: 足を前に出すときに大きく曲がる
-        knee = toward(hip, 31, a)
-        ankle = toward(knee, 30, a - k)
-        toe = (ankle[0] + 11, ankle[1] + 1.5)
-        skin = SKIN if near else shade(SKIN)
-        line(knee, ankle, 7, skin)
-        line(hip, knee, 9, skin)
-        line(hip, toward(hip, 12, a), 10, c["bottom"] if near else shade(c["bottom"]))   # 短パン
-        line(ankle, toe, 6, c["shoe"] if near else shade(c["shoe"]))
-
-    def arm(ph, near):
-        b = rad(-38) * math.sin(ph)            # 腕: 足と反対にふる
-        elbow = toward(shoulder, 21, b)
-        hand = toward(elbow, 18, b + rad(95))  # ひじは90度くらいに曲げる
-        skin = SKIN if near else shade(SKIN)
-        line(elbow, hand, 5.5, skin)
-        line(shoulder, elbow, 6.5, skin)
-        line(shoulder, toward(shoulder, 8, b), 8, c["shirt"] if near else shade(c["shirt"]))   # そで
-
-    w = int(40 * scale * (1 - 0.15 * abs(math.sin(phase))))          # かげ
-    shadow = pygame.Surface((w, int(7 * scale)), pygame.SRCALPHA)
-    pygame.draw.ellipse(shadow, (90, 78, 120, 35), shadow.get_rect())
-    screen.blit(shadow, shadow.get_rect(center=(cx + 4 * scale, ground)))
-    arm(phase + math.pi, False)                # 奥の腕・足
-    leg(phase + math.pi, False)
-    line(hip, shoulder, 16, c["shirt"])        # 体（シャツ）
-    line((hip[0] - 1, hip[1] - 2), (hip[0] + 1, hip[1] + 3), 14, c["bottom"])
-    leg(phase, True)                           # 前の足
-    hx, hy = head
-    line((shoulder[0] + 1, shoulder[1] - 2), (hx - 1, hy + 8), 5, SKIN)   # 首
-    if kind == "girl":                         # ポニーテール（走るとゆれる）
-        sway = 6 * math.sin(phase * 2)
-        root = (hx - 9, hy - 5)
-        pts = [root, (root[0] - 9, root[1] + 2 + sway * 0.4), (root[0] - 15, root[1] + 10 + sway),
-               (root[0] - 11, root[1] + 13 + sway), (root[0] - 4, root[1] + 6)]
-        pygame.draw.polygon(screen, c["hair"], [P(*p) for p in pts])
-        pygame.draw.circle(screen, (255, 143, 174), P(*root), 3 * scale)          # ヘアゴム
-    pygame.draw.circle(screen, FACE, P(hx, hy), 11 * scale)                      # 顔
-    hair = [(hx + 10, hy - 4), (hx + 4, hy - 11), (hx - 6, hy - 10), (hx - 11, hy - 3), (hx - 10, hy + 5),
-            (hx - 5, hy + (9 if kind == "girl" else 3)), (hx - 3, hy - 3), (hx + 6, hy - 4)]
-    pygame.draw.polygon(screen, c["hair"], [P(*p) for p in hair])
-    if kind == "boy":                          # キャップ
-        pygame.draw.polygon(screen, c["shoe"], [P(*p) for p in [(hx - 10, hy - 4), (hx - 6, hy - 12), (hx + 6, hy - 12),
-                                                                (hx + 10, hy - 6), (hx + 17, hy - 5), (hx + 16, hy - 3)]])
-    pygame.draw.circle(screen, FACE, P(hx - 2, hy + 1), 2.6 * scale)            # 耳
-    pygame.draw.circle(screen, EYE, P(hx + 6, hy - 1), 1.5 * scale)            # 目
-    pygame.draw.ellipse(screen, CHEEK, (*P(hx + 3, hy + 2.5), 4.5 * scale, 2.6 * scale))   # ほっぺ
-    pygame.draw.line(screen, EYE, P(hx + 7, hy + 5), P(hx + 9.5, hy + 4.5), max(1, round(1.4 * scale)))   # 口
-    arm(phase, True)                           # 前の腕（いちばん手前）
-
-
-def cloud(screen, x, y, s):
-    for dx, dy, r in ((0, 6, 12), (16, 0, 16), (34, 6, 12)):
-        pygame.draw.circle(screen, WHITE, (x + dx * s, y + dy * s), r * s)
-    pygame.draw.rect(screen, WHITE, (x, y + 6 * s, 34 * s, 12 * s), border_radius=int(6 * s))
-
-
-SPRITE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "runners.png")
-SPRITE_W, SPRITE_H, SPRITE_N = 240, 300, 16      # 1コマの大きさと、1歩ぶんのコマ数
-_sprites = {}
-
-
-def runner_frames(kind, scale):
-    """Web版の3Dキャラ（Three.js）から書き出した「走る絵」の連番を読みこむ。無ければ None。"""
-    key = (kind, scale)
-    if key not in _sprites:
-        try:
-            sheet = pygame.image.load(SPRITE_FILE).convert_alpha()
-        except (pygame.error, FileNotFoundError):
-            _sprites[key] = None
-            return None
-        row = 0 if kind == "girl" else 1
-        size = (round(SPRITE_W * scale), round(SPRITE_H * scale))
-        _sprites[key] = [pygame.transform.smoothscale(sheet.subsurface((i * SPRITE_W, row * SPRITE_H, SPRITE_W, SPRITE_H)), size)
-                         for i in range(SPRITE_N)]
-    return _sprites[key]
-
-
-def draw_runner3d(screen, kind, cx, ground, t, scale=0.55):
-    """3Dキャラを描く。(cx, ground) が足もとの真ん中。絵が無いときは2Dの draw_runner で描く。"""
-    frames = runner_frames(kind, scale)
-    if not frames:
-        draw_runner(screen, kind, cx, ground, t, 1.15)
-        return
-    img = frames[int(t / 0.62 * SPRITE_N) % SPRITE_N]
-    screen.blit(img, (cx - img.get_width() // 2, ground - round(SPRITE_H * 0.95 * scale)))
-
-
-def draw_login(screen, fonts, st):
-    t = st.get("t", pygame.time.get_ticks() / 1000)       # アニメーションの時間（秒）
-    gradient(screen, (0, 0, PHONE_W, PHONE_H), [(255, 227, 211), (246, 217, 239), (217, 205, 247)],
-             radius=0, vertical=True)                       # 朝の空（ピーチ → ピンク → ラベンダー）
-    status_bar(screen, fonts, INK)
-    pygame.draw.circle(screen, (255, 246, 214), (300, 120), 62)   # 太陽
-    pygame.draw.circle(screen, (255, 224, 143), (300, 120), 44)
-    for x, w, top in ((0, 44, 230), (40, 34, 196), (150, 50, 214), (196, 30, 178), (230, 44, 238), (270, 38, 206),
-                      (312, 46, 226), (352, 48, 190)):     # ビル（ラベンダー）
-        pygame.draw.rect(screen, (233, 222, 250), (x, top, w, 340 - top), border_radius=6)
-        for wy in range(top + 14, 320, 22):
-            for wx in (x + 8, x + w - 14):
-                pygame.draw.rect(screen, (247, 242, 253), (wx, wy, 6, 8), border_radius=2)
-    pink = (255, 158, 179)                                  # 東京タワー
-    pygame.draw.line(screen, pink, (108, 96), (108, 128), 3)
-    pygame.draw.line(screen, pink, (108, 126), (86, 300), 5)
-    pygame.draw.line(screen, pink, (108, 126), (130, 300), 5)
-    for yy, half in ((190, 9), (232, 15), (268, 19)):
-        pygame.draw.line(screen, pink, (108 - half, yy), (108 + half, yy), 4)
-    for speed, y, s, start in ((22, 50, 1.0, 0), (14, 150, 0.7, 300)):   # 流れる雲
-        cloud(screen, 440 - (t * speed + start) % 600, y, s)
-    pygame.draw.rect(screen, MINT, (0, 330, PHONE_W, 42))  # 道（白い線が流れて、前に進んで見える）
-    off = (t * 28) % 17
-    for x in range(-17, PHONE_W + 17, 17):
-        pygame.draw.line(screen, WHITE, (x - off, 344), (x - off + 10, 344), 5)
-    draw_runner3d(screen, "girl", 128, 352, t)
-    draw_runner3d(screen, "boy", 262, 358, t)
-    title = fonts["hero"].render("朝ランツアー", True, INK)
-    screen.blit(fonts["hero"].render("朝ランツアー", True, WHITE), (28, 380))
-    screen.blit(title, (28, 378))
-    screen.blit(fonts["small"].render("東京の名所をめぐる、朝ランのコースプランナー", True, SUB), (30, 426))
-    sheet = pygame.Rect(0, 462, PHONE_W, PHONE_H - 462)    # 下の白いシート
-    pygame.draw.rect(screen, WHITE, sheet, border_top_left_radius=26, border_top_right_radius=26)
-    screen.blit(fonts["h1"].render("ようこそ", True, INK), (28, 486))
-    screen.blit(fonts["tiny"].render("ニックネームを入れて、はじめよう", True, SUB), (30, 520))
-    screen.blit(fonts["tiny"].render("ニックネーム", True, SUB), (30, 548))
-    box = pygame.Rect(28, 566, PHONE_W - 56, 46)
-    pill(screen, box, SOFT, (184, 166, 238), radius=14)
-    blink = int(t * 2) % 2 == 0                             # カーソルの点めつ
-    x = box.x + 14
-    if st["name_in"] or st["typing"]:
-        t1 = fonts["mid"].render(st["name_in"], True, INK)
-        screen.blit(t1, (x, box.y + 12))
-        x += t1.get_width()
-        if st["typing"]:                                    # 変換中の文字（下線つき）
-            c = fonts["mid"].render(st["typing"], True, SUB)
-            screen.blit(c, (x, box.y + 12))
-            pygame.draw.line(screen, SUB, (x, box.bottom - 10), (x + c.get_width(), box.bottom - 10))
-            x += c.get_width()
-    else:
-        screen.blit(fonts["mid"].render("例）ゆうき", True, GRAY), (x, box.y + 12))
-    if blink:
-        pygame.draw.line(screen, (184, 166, 238), (x + 2, box.y + 12), (x + 2, box.bottom - 12), 2)
-    pygame.key.set_text_input_rect(box)
-    screen.blit(fonts["tiny"].render("走りたい距離", True, SUB), (30, 626))
-    buttons = stepper(screen, fonts, PHONE_W // 2, 662, f"{st['target']} km", ("target", 1))
-    start = pygame.Rect(28, 700, PHONE_W - 56, 50)
-    pygame.draw.rect(screen, (233, 198, 220), start.move(0, 3), border_radius=25)
-    gradient(screen, start, [PINK, LAV], radius=25)
-    t2 = fonts["mid"].render("はじめる", True, INK)
-    screen.blit(t2, t2.get_rect(center=start.center))
-    buttons.append((start, ("login",)))
-    t3 = fonts["small"].render("ゲストではじめる", True, (63, 115, 217))
-    r = screen.blit(t3, t3.get_rect(center=(PHONE_W // 2, 768)))
-    buttons.append((r.inflate(20, 12), ("guest",)))
-    note = fonts["micro"].render("※ 名前はこのアプリの画面に出すだけ。どこにも保存・送信しない", True, SUB)
-    screen.blit(note, note.get_rect(center=(PHONE_W // 2, 796)))
-    return buttons
-
-
 # ---------- 画面全体 ----------
-def draw(screen, fonts, st, busy=""):
-    """いまの画面を描き、タップできるボタンの一覧 [(窓の中の四角, やること)] を返す。"""
+def tab_icon(pen, i, x, y):
+    """メニューの小さい絵。"""
+    if i == 0:
+        pen.poly([(x - 6.4, y + 1), (x + 6.4, y + 1), (x, y + 10)], INK)
+        pen.circle(x, y - 2, 7.5, INK)
+        pen.circle(x, y - 2, 2.8, WHITE)
+    elif i == 1:
+        for dy, sign in ((-4, 1), (5, -1)):
+            pen.line([(x - 8, y + dy), (x + 8, y + dy)], 2.4, INK)
+            pen.line([(x + 4 * sign, y + dy - 4), (x + 8 * sign, y + dy), (x + 4 * sign, y + dy + 4)], 2.4, INK)
+    elif i == 2:
+        for k, h in enumerate((8, 13, 18)):
+            pen.box(x - 9 + k * 7, y + 9 - h, 4.5, h, INK, 1.5)
+    elif i == 3:
+        pen.text(x, y, "×3", 14, INK, "c", heavy=True)
+    else:
+        pen.circle(x, y, 9.5, INK)
+        pen.circle(x, y, 7.4, (255, 240, 246))
+        pen.circle(x, y - 4, 1.5, INK)
+        pen.line([(x, y), (x, y + 4.5)], 2.4, INK)
+
+
+def draw(pen, st, busy=""):
+    """いまの画面を描き、クリックできる所の一覧 [(四角, やること)] を返す。"""
     if st["screen"] == "login":
-        buttons = draw_login(screen, fonts, st)
-        pygame.display.flip()
-        return buttons
-    if "surf" not in _content:
-        _content["surf"] = pygame.Surface((PHONE_W, 2800), depth=24)   # 透明の情報なし（文字が黒く抜けないように）
-    content = _content["surf"]
-    content.fill(BG)
+        return draw_login(pen, st)
     page = st["page"]
-    found, height = PAGE_FUNCS[page](content, fonts, st, busy)
-    st["height"] = height
-    st["scroll"][page] = max(0, min(st["scroll"][page], height - VIEW_H))
-    scroll = st["scroll"][page]
-    screen.fill(BG)
-    screen.blit(content, (0, VIEW_TOP), (0, scroll, PHONE_W, VIEW_H))
-    if height > VIEW_H:                         # スクロールの位置（右の細い線）
-        bar_h = max(30, VIEW_H * VIEW_H // height)
-        bar_y = VIEW_TOP + (VIEW_H - bar_h) * scroll // max(1, height - VIEW_H)
-        pygame.draw.rect(screen, (215, 205, 230), (PHONE_W - 5, bar_y, 3, bar_h), border_radius=2)
-    gradient(screen, (0, 0, PHONE_W, VIEW_TOP), [(255, 211, 223), (220, 207, 248)], radius=0)   # 上（時計・題名）
-    status_bar(screen, fonts, INK)
-    screen.blit(fonts["h1"].render(TABS[page][1], True, INK), (18, STATUS_H + 12))
-    pygame.draw.circle(screen, WHITE, (PHONE_W - 34, STATUS_H + 28), 17)              # アイコン（名前の1文字目）
-    t = fonts["mid"].render(st["name"][:1], True, INK)
-    screen.blit(t, t.get_rect(center=(PHONE_W - 34, STATUS_H + 29)))
-    view = pygame.Rect(0, VIEW_TOP, PHONE_W, VIEW_H)
-    buttons = [(r.move(0, VIEW_TOP - scroll).clip(view), act) for r, act in found]
-    buttons = [(r, act) for r, act in buttons if r.w and r.h]
-    buttons += nav_bar(screen, fonts, page)
+    pen.surf.fill(BG)
+    pen.gradient(0, 0, SIDE, H, [(255, 220, 229), (226, 215, 250)], 0, vertical=True)       # 左のメニュー
+    pen.text(22, 38, "朝ランツアー", 20, heavy=True)
+    buttons = []
+    for i, tab in enumerate(TABS):
+        y = 70 + i * 54
+        if i == page:
+            pen.box(14, y, SIDE - 28, 48, WHITE, 14)
+        tab_icon(pen, i, 39, y + 24)
+        pen.text(62, y + 24, tab[0], 16)
+        buttons.append((pygame.Rect(14, y, SIDE - 28, 48), ("page", i)))
+    pen.circle(38, H - 62, 18, WHITE)
+    pen.text(38, H - 62, st["name"][:1], 16, INK, "c")
+    name = st["name"] + "さん"
+    pen.text(66, H - 62, name if pen.width(name, 15) < SIDE - 74 else st["name"][:5] + "…", 15)
+    pen.text(66, H - 34, "ログアウト", 13, SUB)
+    buttons.append((pygame.Rect(58, H - 46, 90, 26), ("logout",)))
+    _, title, what, how = TABS[page]
+    pen.text(X0, 38, title, 26, heavy=True)
+    pen.text(X0, 68, what, 15, SUB)
+    if how:                                     # 操作の説明
+        w = pen.width(how, 14) + 28
+        pen.box(W - 24 - w, 44, w, 34, SOFT, 12)
+        pen.text(W - 24 - w / 2, 61, how, 14, INK, "c")
+    buttons += PAGE_FUNCS[page](pen, st, busy)
     if busy:                                    # 計算中のおしらせ
-        box = pygame.Rect(50, PHONE_H // 2 - 50, PHONE_W - 100, 100)
-        card(screen, box, WHITE, radius=18)
-        t = fonts["mid"].render(busy, True, INK)
-        screen.blit(t, t.get_rect(center=box.center))
-    pygame.display.flip()
+        pen.box(W / 2 - 60, H / 2 - 44, 330, 88, WHITE, 20, LAV, 3)
+        pen.text(W / 2 + 105, H / 2, busy, 18, INK, "c")
     return buttons
 
 
-def make_fonts():
-    fonts = {"hero": load_font(38), "h1": load_font(22), "num": load_font(40), "big": load_font(18),
-             "mid": load_font(15), "small": load_font(13), "tiny": load_font(11), "micro": load_font(9),
-             "label": load_font(13)}
-    for k in ("hero", "num"):
-        fonts[k].set_italic(True)               # 題名と大きい数字をななめにして、スピード感を出す
-    return fonts
+class FineWindow:
+    """画面の細かさ（Retina）を全部使う窓。pygame の普通の窓は Retina でも半分の細かさになり、ギザギザに見えるので、
+    pygame の中で動いている SDL に直接たのんで作る。うまくいかないとき（Windows など）は普通の窓を使う。"""
+
+    def __init__(self):
+        self.sdl, desk = None, pygame.display.get_desktop_sizes()[0]
+        self.k = min(1.6, (desk[0] - 24) / W, (desk[1] - 118) / H)     # 画面からはみ出さない大きさ（上のバーと Dock の分をあける）
+        self.size = (int(W * self.k), int(H * self.k))
+        try:
+            self.open_fine()
+        except (OSError, IndexError, AttributeError, RuntimeError) as e:
+            print(f"普通の窓で開く（{e}）")
+            self.sdl, self.pixels = None, (self.size[0] * 2, self.size[1] * 2)
+            self.screen = pygame.display.set_mode(self.size)
+            pygame.display.set_caption(TITLE)
+        self.scale = self.pixels[0] / W
+
+    def open_fine(self):
+        if sys.platform != "darwin":
+            raise RuntimeError("Mac ではない")
+        files = glob.glob(os.path.join(os.path.dirname(pygame.__file__), ".dylibs", "libSDL2-2*.dylib"))
+        sdl, p, i = ctypes.CDLL(files[0]), ctypes.c_void_p, ctypes.c_int
+        for name, res, args in (("SDL_CreateWindow", p, [ctypes.c_char_p, i, i, i, i, ctypes.c_uint32]), ("SDL_CreateRenderer", p, [p, i, ctypes.c_uint32]),
+                                ("SDL_GetRendererOutputSize", i, [p, p, p]), ("SDL_CreateTexture", p, [p, ctypes.c_uint32, i, i, i]),
+                                ("SDL_UpdateTexture", i, [p, p, p, i]), ("SDL_RenderCopy", i, [p, p, p, p]), ("SDL_RenderPresent", None, [p]), ("SDL_RaiseWindow", None, [p])):
+            f = getattr(sdl, name)
+            f.restype, f.argtypes = res, args
+        middle, fine = 0x2FFF0000, 0x2000       # 窓を画面のまん中に / 画面の細かさを全部使う
+        win = sdl.SDL_CreateWindow(TITLE.encode(), middle, middle, *self.size, fine)
+        self.ren = win and sdl.SDL_CreateRenderer(win, -1, 0x2 | 0x4)
+        if not self.ren:
+            raise RuntimeError("窓が作れない")
+        a, b = i(), i()
+        sdl.SDL_GetRendererOutputSize(self.ren, ctypes.addressof(a), ctypes.addressof(b))
+        self.pixels = (a.value, b.value)
+        self.tex = None
+        sdl.SDL_RaiseWindow(win)
+        self.sdl = sdl
+
+    def show(self, surf):
+        if not self.sdl:
+            pygame.transform.smoothscale(surf, self.size, self.screen)
+            pygame.display.flip()
+            return
+        if not self.tex:
+            self.tex = self.sdl.SDL_CreateTexture(self.ren, 0x16362004, 1, *surf.get_size())    # 0x16362004 = 青・緑・赤・透明の順の色
+        self.sdl.SDL_UpdateTexture(self.tex, None, surf._pixels_address, surf.get_pitch())
+        self.sdl.SDL_RenderCopy(self.ren, self.tex, None, None)
+        self.sdl.SDL_RenderPresent(self.ren)
 
 
-def save_flat(surface, path):
-    """画像を、透明の情報を落として保存する（文字が白く抜けないように）。"""
-    flat = pygame.Surface(surface.get_size(), depth=24)
-    flat.blit(surface, (0, 0))
-    pygame.image.save(flat, path)
+def new_state():
+    st = {"screen": "login", "name": "", "name_in": "", "typing": "", "chosen": set(START_CHOSEN) | {0},
+          "pace": START_PACE, "target": START_TARGET_KM, "page": 0, "sub": 0, "why": 0, "open": set(), "race": None,
+          "rows": None, "scale": None}
+    st["results"] = compare(chosen_spots(st["chosen"]))
+    return st
 
 
-def save_long(screen, fonts, st, path):
-    """スクロールしないと見えない所までつなげた、たて長の画像を保存する（スライド用）。"""
-    draw(screen, fonts, st)
-    h = st["height"]
-    long = pygame.Surface((PHONE_W, VIEW_TOP + h + NAV_H), depth=24)
-    long.blit(screen, (0, 0), (0, 0, PHONE_W, VIEW_TOP))
-    long.blit(_content["surf"], (0, VIEW_TOP), (0, 0, PHONE_W, h))
-    long.blit(screen, (0, VIEW_TOP + h), (0, PHONE_H - NAV_H, PHONE_W, NAV_H))
-    pygame.image.save(long, path)
+def do(st, action, show):
+    """クリックやキーでたのまれたことをする。show(文字) は「計算中」を出すための関数。"""
+    kind = action[0]
+    if kind != "race":
+        st["race"] = None
+    if kind in ("login", "guest"):
+        st["name"] = st["name_in"].strip() if kind == "login" and st["name_in"].strip() else "ゲスト"
+        st["screen"], st["typing"] = "app", ""
+        pygame.key.stop_text_input()
+        print(f"ログイン: {st['name']}さん")
+    elif kind == "logout":
+        st["screen"], st["page"], st["sub"] = "login", 0, 0
+        pygame.key.start_text_input()
+    elif kind == "page":
+        st["page"] = action[1]
+        if st["page"] == 2 and st["rows"] is None:      # 1回目だけ測る（15か所は少し時間がかかる）
+            show("名所の数を変えて計算中…")
+            st["rows"] = compare_sizes()
+            print("→ " + " / ".join(sizes_finding(st["rows"])))
+        if st["page"] == 3 and st["scale"] is None:
+            show("2倍・3倍で計算中…")
+            st["scale"] = scale_test()
+    elif kind in ("sub", "why"):
+        st[kind] = action[1]
+    elif kind == "open":
+        st["open"] = st["open"] ^ {action[1]}
+    elif kind == "race":
+        st["race"] = 0.0 if len(st["chosen"]) > 1 else None
+    elif kind == "target":                      # コースは変わらないので、計算し直さない
+        st["target"] = max(TARGET_MIN, min(TARGET_MAX, st["target"] + action[1]))
+    elif kind == "pace":
+        st["pace"] = max(FASTEST, min(SLOWEST, st["pace"] + action[1]))
+    elif kind in ("toggle", "auto", "clear"):
+        if kind == "toggle":
+            st["chosen"] = st["chosen"] ^ {action[1]}       # 選んでいなければ入れる、選んでいれば外す
+        elif kind == "auto":
+            st["chosen"] = auto_pick(st["target"])
+            print(f"おまかせ（目標 {st['target']}km）: {len(st['chosen'])}か所を選んだ")
+        else:
+            st["chosen"] = {0}
+        if len(st["chosen"]) > 12:              # 数が多いときだけ時間がかかる
+            show("コースを計算中…")
+        st["results"] = compare(chosen_spots(st["chosen"]))
+        report_compare(chosen_spots(st["chosen"]), st["results"], st["pace"])
+
+
+def key_action(st, event):
+    """キーボード → やること"""
+    if st["screen"] == "login":
+        if event.key == pygame.K_BACKSPACE and not st["typing"]:
+            st["name_in"] = st["name_in"][:-1]
+        return ("login",) if event.key == pygame.K_RETURN and not st["typing"] else None
+    keys = {pygame.K_LEFT: ("target", -1), pygame.K_RIGHT: ("target", 1), pygame.K_UP: ("pace", -PACE_STEP), pygame.K_DOWN: ("pace", PACE_STEP),
+            pygame.K_a: ("auto",), pygame.K_c: ("clear",), **{pygame.K_1 + i: ("page", i) for i in range(len(TABS))}}
+    if event.key == pygame.K_SPACE and st["page"] == 1:
+        return ("race",)
+    return keys.get(event.key)
+
+
+def capture(path):
+    """スライド用に、画面ごとの画像を保存する（AL2_CAPTURE=保存先.png python3 game.py）。"""
+    pen, st = Pen(2), new_state()
+    st.update(name=os.environ.get("AL2_NAME", "ゲスト"), t=0.06)
+    st["rows"], st["scale"] = compare_sizes(), scale_test()
+
+    def save(name, **change):
+        st.update(change)
+        draw(pen, st)
+        pygame.image.save(pen.surf.convert(24), path.replace(".png", f"_{name}.png"))
+    save("0_login")
+    for i in range(len(TABS)):
+        save(str(i + 1), screen="app", page=i)
+    save("5b", sub=1)
+    save("4b", page=3, open={0, 1, 2})
+    save("2b_race", page=1, race=5.0)
 
 
 def main():
     if len(SPOTS) > MAX_SPOTS:
         raise SystemExit(f"SPOTS は {MAX_SPOTS}か所までにしよう（いまは {len(SPOTS)}か所）")
-    st = {"screen": "login", "name": "", "name_in": "", "typing": "", "chosen": set(START_CHOSEN) | {0},
-          "pace": START_PACE, "target": START_TARGET_KM, "page": 0, "sub": 0, "rows": None, "scale": None,
-          "scroll": [0] * len(TABS)}
-    st["results"] = compare(chosen_spots(st["chosen"]))
+    pygame.init()
+    if os.environ.get("AL2_CAPTURE"):
+        return capture(os.environ["AL2_CAPTURE"])
+    st = new_state()
     report_compare(chosen_spots(st["chosen"]), st["results"], st["pace"])
     verify(SPOTS)                               # 小さいデータで、bitDP が本当に最短かを確かめる
+    window = FineWindow()
+    pen, clock = Pen(window.scale), pygame.time.Clock()
 
-    pygame.init()
-    screen = pygame.display.set_mode((PHONE_W, PHONE_H))
-    pygame.display.set_caption(TITLE)
-    fonts = make_fonts()
-    capture = os.environ.get("AL2_CAPTURE")     # スライド用に、画面ごとの画像を保存して終わる
-    if capture:
-        st["name_in"] = st["name"] = os.environ.get("AL2_NAME", "ゲスト")
-        st["t"] = 0.15                          # 走っているとちゅうの1コマ
-        draw(screen, fonts, st)
-        save_flat(screen, capture.replace(".png", "_0_login.png"))
-        st["screen"], st["rows"], st["scale"] = "app", compare_sizes(), scale_test()
-        for p in range(len(TABS)):
-            st["page"] = p
-            draw(screen, fonts, st)
-            save_flat(screen, capture.replace(".png", f"_{p + 1}.png"))
-            save_long(screen, fonts, st, capture.replace(".png", f"_{p + 1}_long.png"))
-        st["sub"] = 1
-        save_long(screen, fonts, st, capture.replace(".png", "_5b_long.png"))
-        return
-
+    def show(busy=""):
+        buttons = draw(pen, st, busy)
+        window.show(pen.surf)
+        return buttons
+    x, y = (W - 368) * window.k, 234 * window.k     # 日本語入力の候補を、名前のらんの近くに出す
+    pygame.key.set_text_input_rect(pygame.Rect(x, y, 316 * window.k, 54 * window.k))
     pygame.key.start_text_input()
-    buttons = draw(screen, fonts, st)
+    buttons, start, hand = show(), time.perf_counter(), False
     while True:
-        # ログイン画面では、2人が走るアニメーションのために 1秒に30回ほど描き直す
-        event = pygame.event.wait(33) if st["screen"] == "login" else pygame.event.wait()
-        action = ("redraw",) if event.type == pygame.NOEVENT else None   # キーやタップを「やること」にそろえる
-        if event.type == pygame.QUIT or (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE):
-            break
-        if st["screen"] == "login" and action is None:   # ログイン画面: 文字を入れる
-            if event.type == pygame.TEXTINPUT and len(st["name_in"]) < 10:
-                st["name_in"] += event.text
-                st["typing"] = ""
-                action = ("redraw",)
-            elif event.type == pygame.TEXTEDITING:
+        moving = st["screen"] == "login" or (st["race"] is not None and st["race"] < RACE_SEC)    # 人が走っている間は描き続ける
+        events, dirty = pygame.event.get() if moving else [pygame.event.wait()], moving
+        for event in events:
+            action = None
+            if event.type == pygame.QUIT or (event.type == pygame.WINDOWCLOSE) or (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE and not st["typing"]):
+                pygame.quit()
+                return
+            if event.type == pygame.KEYDOWN:
+                action = key_action(st, event)
+            elif event.type == pygame.TEXTINPUT and st["screen"] == "login":
+                st["name_in"], st["typing"] = (st["name_in"] + event.text)[:10], ""
+            elif event.type == pygame.TEXTEDITING and st["screen"] == "login":
                 st["typing"] = event.text
-                action = ("redraw",)
-            elif event.type == pygame.KEYDOWN and event.key == pygame.K_BACKSPACE and not st["typing"]:
-                st["name_in"] = st["name_in"][:-1]
-                action = ("redraw",)
-            elif event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN and not st["typing"]:
-                action = ("login",)
-        elif event.type == pygame.KEYDOWN:
-            keys = {pygame.K_LEFT: ("target", -1), pygame.K_RIGHT: ("target", 1),
-                    pygame.K_UP: ("pace", -PACE_STEP), pygame.K_DOWN: ("pace", PACE_STEP)}
-            letters = {"a": ("auto",), "c": ("clear",), **{str(i + 1): ("page", i) for i in range(len(TABS))}}
-            action = keys.get(event.key) or letters.get(event.unicode.lower())
-        elif event.type == pygame.MOUSEWHEEL:   # スクロール
-            st["scroll"][st["page"]] -= event.y * 40
-            action = ("redraw",)
-        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            action = next((act for rect, act in buttons if rect.collidepoint(event.pos)), None)
-        if action is None:
-            continue
-        kind = action[0]
-        if kind in ("login", "guest"):
-            st["name"] = st["name_in"].strip() if kind == "login" and st["name_in"].strip() else "ゲスト"
-            st["screen"] = "app"
-            pygame.key.stop_text_input()
-            print(f"ログイン: {st['name']}さん")
-        elif kind == "logout":
-            st["screen"], st["page"], st["sub"], st["scroll"] = "login", 0, 0, [0] * len(TABS)
-            pygame.key.start_text_input()
-        elif kind == "page":
-            st["page"] = action[1]
-            if st["page"] == 2 and st["rows"] is None:   # 1回目だけ測る（15か所は少し時間がかかる）
-                draw(screen, fonts, st, busy="名所の数を変えて計算中…")
-                st["rows"] = compare_sizes()
-                print("→ " + " / ".join(sizes_finding(st["rows"])))
-            if st["page"] == 3 and st["scale"] is None:
-                draw(screen, fonts, st, busy="2倍・3倍で計算中…")
-                st["scale"] = scale_test()
-        elif kind == "sub":
-            st["sub"] = action[1]
-            st["scroll"][4] = 0
-        elif kind == "target":                  # コースは変わらないので、計算し直さない
-            st["target"] = max(TARGET_MIN, min(TARGET_MAX, st["target"] + action[1]))
-        elif kind == "pace":
-            st["pace"] = max(FASTEST, min(SLOWEST, st["pace"] + action[1]))
-        elif kind in ("toggle", "auto", "clear"):
-            if kind == "toggle":
-                st["chosen"] = st["chosen"] ^ {action[1]}    # 選んでいなければ入れる、選んでいれば外す
-            elif kind == "auto":
-                st["chosen"] = auto_pick(st["target"])
-                print(f"おまかせ（目標 {st['target']}km）: {len(st['chosen'])}か所を選んだ")
-            else:
-                st["chosen"] = {0}
-            draw(screen, fonts, st, busy="コースを計算中…")
-            st["results"] = compare(chosen_spots(st["chosen"]))
-            report_compare(chosen_spots(st["chosen"]), st["results"], st["pace"])
-        buttons = draw(screen, fonts, st)
-    pygame.quit()
+            elif event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEMOTION):
+                at = (event.pos[0] / window.k, event.pos[1] / window.k)
+                found = next((act for rect, act in buttons if rect.collidepoint(at)), None)
+                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    action = found
+                elif (found is not None) != hand:           # 押せる所では、カーソルを手の形にする
+                    hand = found is not None
+                    pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_HAND if hand else pygame.SYSTEM_CURSOR_ARROW)
+            elif event.type in (pygame.WINDOWEXPOSED, pygame.WINDOWFOCUSGAINED):
+                dirty = True
+            if action:
+                do(st, action, show)
+                dirty = True
+                buttons = show()                # 続けて押されても、いまの画面のボタンで判定する
+                if action[0] == "race":
+                    start = time.perf_counter()
+        if st["race"] is not None:
+            st["race"] = time.perf_counter() - start
+        if dirty:
+            st["t"] = time.perf_counter()
+            buttons = show()
+        if moving:
+            clock.tick(40)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-// 朝ランツアー Web 版（スマホのアプリ風）
+// 朝ランツアー Web 版（パソコンでは横長、スマホではたて長）
 // 授業で作った Python 版（game.py / pygame）と同じアルゴリズムを、ブラウザで動くように JavaScript で書き直したもの。
 //   貪欲法（第9回）・bitDP（第10回）・全探索（第8回、確かめ用）
 "use strict";
@@ -15,12 +15,12 @@ const KM_PER_UNIT = 0.4, LAT0 = 35.7055, LON0 = 139.7225, KM_PER_LAT = 111.0;
 const KM_PER_LON = 111.32 * Math.cos(35.68 * Math.PI / 180);
 const fromLatLon = (lat, lon) => [(lon - LON0) * KM_PER_LON / KM_PER_UNIT, (LAT0 - lat) * KM_PER_LAT / KM_PER_UNIT];
 const SPOTS = PLACES.map(([name, lat, lon]) => [name, ...fromLatLon(lat, lon)]);
-const AREA_NAMES = [["皇居", 35.6845, 139.7535, "#6aa884"], ["隅田川", 35.6905, 139.7905, "#6f9fd0"], ["東京湾", 35.6555, 139.7775, "#6f9fd0"]];
+const AREA_NAMES = [["皇居", 35.6845, 139.7535, "#6aa884"], ["隅田川", 35.6905, 139.7976, "#6f9fd0"], ["東京湾", 35.6555, 139.7775, "#6f9fd0"]];
 
 const START_TARGET_KM = 17, TARGET_MIN = 2, TARGET_MAX = 30, JUST_KM = 1.0;
 const WEIGHT_KG = 60, START_PACE = 390, FASTEST = 180, SLOWEST = 600, PACE_STEP = 15;
 // パステルカラー（線や字は少し濃いめにして、見やすさも残す）
-const C = { blue: "#5b8ef0", greedy: "#ff9466", purple: "#b083e6", green: "#4fbf92", lime: "#fff1a6", dark: "#5a4e78",
+const C = { blue: "#5b8ef0", greedy: "#ff9466", purple: "#b083e6", green: "#4fbf92", lime: "#fff1a6", dark: "#5a4e78", blueInk: "#3468cf", greedyInk: "#cf5a22", purpleInk: "#7c4cc0", greenInk: "#1f8a60",
             gray: "#b9b1c9", red: "#f27e96", judge: { good: "#a6e8cb", short: "#b9ddfa", over: "#ffbcc8" } };
 
 // ---------- アルゴリズム ----------
@@ -99,12 +99,7 @@ const runMinutes = (km, pace) => km * pace / 60;
 const calories = km => WEIGHT_KG * km;
 const chosenSpots = chosen => [...chosen].sort((a, b) => a - b).map(i => SPOTS[i]);
 
-function finding(r, pace) {
-  const dp = r["2"], gr = r["1"], diff = gr.km - dp.km;
-  const head = diff < 0.05 ? "この名所だと、どっちも同じ長さのコースになった"
-    : `bitDP のほうが ${diff.toFixed(1)}km（${runMinutes(diff, pace).toFixed(0)}分）短かった`;
-  return [head, `でも計算は貪欲法のほうが速い（bitDP ${ms(dp.sec)}、貪欲法 ${ms(gr.sec)}）`];
-}
+const minutesGap = (r, pace) => Math.round(runMinutes(r["1"].km, pace)) - Math.round(runMinutes(r["2"].km, pace));   // 画面の分の数字と合うように、丸めてから引く
 
 function mulberry32(seed) {       // 毎回同じ「でたらめ」を出す（Python 版の random.Random(13) のかわり）
   return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
@@ -127,7 +122,7 @@ function compareSizes(trials = 3, seed = 13) {   // 名所の数を 4〜15 か�
 }
 
 function sizesFinding(rows) {
-  const longer = rows.reduce((s, r) => s + (r["1"][0] - r["2"][0]) / r["1"][0], 0) / rows.length * 100;
+  const longer = rows.reduce((s, r) => s + (r["1"][0] - r["2"][0]) / r["2"][0], 0) / rows.length * 100;
   const last = rows[rows.length - 1];
   const slow = rows.find(r => r["2"][1] > 10);
   return [`貪欲法のコースは、bitDP より平均で ${longer.toFixed(0)}% 長かった（bitDP より短くなることはなかった）`,
@@ -175,10 +170,10 @@ function autoPick(target) {       // おまかせ: コースののびがいち�
 }
 
 // ---------- 文字の形 ----------
-function ms(sec) { const m = sec * 1000; return m < 0.1 ? `${(m * 1000).toFixed(0)}µs` : m < 10 ? `${m.toFixed(2)}ms` : `${m.toFixed(0)}ms`; }
 function timeText(sec) {
   if (sec < 1) return sec < 0.0001 ? `${(sec * 1e6).toFixed(0)}マイクロ秒` : sec < 0.01 ? `${(sec * 1000).toFixed(2)}ミリ秒` : `${(sec * 1000).toFixed(0)}ミリ秒`;
   if (sec < 60) return `${sec.toFixed(1)}秒`;
+  if (sec < 3600) return `約${(sec / 60).toFixed(0)}分`;
   if (sec < 86400) return `約${(sec / 3600).toFixed(1)}時間`;
   return `約${(sec / 86400).toFixed(0)}日`;
 }
@@ -192,175 +187,149 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;",
 
 // ---------- 画面 ----------
 const st = { name: "", chosen: new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]), pace: START_PACE, target: START_TARGET_KM,
-             page: 0, sub: 0, rows: null, scale: null, results: null };
+             page: 0, sub: 0, why: 0, race: null, rows: null, scale: null, results: null };
 st.results = compare(chosenSpots(st.chosen));
 let mapData = null;
-fetch("tokyo_map.json").then(r => r.json()).then(d => { mapData = d; mapCache = null; drawMap(); }).catch(() => {});
+fetch("tokyo_map.json").then(r => r.json()).then(d => { mapData = d; mapCache = {}; drawMap(); }).catch(() => {});
 
+// [メニューの名前, 題名, 何をする画面か, 操作, 絵]
 const TABS = [
-  ["コース", "コースを作る", '<path d="M12 22s7-7.2 7-12a7 7 0 1 0-14 0c0 4.8 7 12 7 12z" fill="currentColor"/><circle cx="12" cy="10" r="2.6" fill="#fff"/>'],
-  ["比べる", "2つを比べる", '<path d="M3 8h15m0 0-4-4m4 4-4 4M21 16H6m0 0 4-4m-4 4 4 4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'],
-  ["グラフ", "名所の数で比べる", '<rect x="3" y="13" width="4" height="8" rx="1" fill="currentColor"/><rect x="10" y="8" width="4" height="13" rx="1" fill="currentColor"/><rect x="17" y="3" width="4" height="18" rx="1" fill="currentColor"/>'],
-  ["2倍3倍", "2倍・3倍にすると", '<text x="12" y="17" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">×3</text>'],
-  ["説明", "アルゴリズムの説明", '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="7.5" r="1.4" fill="currentColor"/><path d="M12 11v6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'],
+  ["コース", "コースを作る", "選んだ名所を全部回って、東京駅にもどる一番短いコース", "地図の丸か、名所のボタンを押して選ぶ", '<path d="M12 22s7-7.2 7-12a7 7 0 1 0-14 0c0 4.8 7 12 7 12z" fill="currentColor"/><circle cx="12" cy="10" r="2.6" fill="#fff"/>'],
+  ["比べる", "2つのやり方を比べる", "同じ名所を bitDP と貪欲法に渡して、どっちが短いか見る", "「走らせる」で、2人が同じ速さで走る", '<path d="M3 8h15m0 0-4-4m4 4-4 4M21 16H6m0 0 4-4m-4 4 4 4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'],
+  ["グラフ", "名所の数を変えて比べる", "4〜15か所で3回ずつ計算した平均", "", '<rect x="3" y="13" width="4" height="8" rx="1" fill="currentColor"/><rect x="10" y="8" width="4" height="13" rx="1" fill="currentColor"/><rect x="17" y="3" width="4" height="18" rx="1" fill="currentColor"/>'],
+  ["2倍3倍", "名所が2倍・3倍になると", "計算時間がどれだけ増えるか、3つのやり方で測る", "「どうして？」で理由が出る", '<text x="12" y="17" text-anchor="middle" font-size="14" font-weight="700" fill="currentColor">×3</text>'],
+  ["説明", "アルゴリズムの説明", "どんなときに、どのやり方を使うか", "", '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="7.5" r="1.4" fill="currentColor"/><path d="M12 11v6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'],
 ];
 const $ = id => document.getElementById(id);
 
-function legend(withGreedy) {
-  const items = [["line", "bitDP のコース"], ...(withGreedy ? [["dash", "貪欲法のコース"]] : []), ["km", "1kmごと"],
-    ["sg", "東京駅（スタート・ゴール）"], ["pick", "選んだ名所（数字は回る順番）"], ["plus", "選んでいない名所"]];
-  return `<div class="legend">${items.map(([k, t]) => `<span><i class="mk ${k}"></i>${t}</span>`).join("")}</div>`;
+function legend(kinds) {
+  const all = { line: "bitDP のコース", dash: "貪欲法のコース", km: "1kmごと", sg: "東京駅（スタート・ゴール）", pick: "選んだ名所（数字は回る順番）", plus: "選んでいない名所" };
+  return `<div class="legend">${kinds.map(k => `<span><i class="mk ${k}"></i>${all[k]}</span>`).join("")}</div>`;
 }
-const mapCard = g => `<div class="card"><div class="map-wrap"><canvas id="map" data-greedy="${g ? 1 : ""}"></canvas></div>${legend(g)}</div>`;
 
-function orderOf() {
+function orderOf(key = "2") {
   const numbers = [...st.chosen].sort((a, b) => a - b), out = {};
-  st.results["2"].route.slice(0, -1).forEach((i, o) => { out[numbers[i]] = o; });
+  st.results[key].route.slice(0, -1).forEach((i, o) => { out[numbers[i]] = o; });
   return out;
 }
 
 function pageCourse() {
-  const r = st.results, km = r["2"].km, total = Math.round(runMinutes(km, st.pace) * 60), kind = judge(km, st.target);
+  const r = st.results, km = r["2"].km, total = Math.round(runMinutes(km, st.pace)), kind = judge(km, st.target);
   const short = { good: "ちょうどいい", short: `あと ${(st.target - km).toFixed(1)}km 走れる`, over: `${(km - st.target).toFixed(1)}km オーバー` }[kind];
   const order = orderOf();
-  const rows = SPOTS.map(([name], s) => {
-    const on = st.chosen.has(s);
-    if (s === 0) return `<div class="row"><span class="num s">S</span><span class="name on">${name}</span><span class="tiny muted">スタート・ゴール</span></div>`;
-    return `<button class="row" data-act="toggle" data-v="${s}"><span class="num ${on ? "on" : ""}">${on ? order[s] ?? "" : ""}</span>
-      <span class="name ${on ? "on" : ""}">${name}</span><span class="switch ${on ? "on" : ""}"></span></button>`;
-  }).join("");
-  return `
-  <div class="card today">
-    <div class="hello">おはよう、${esc(st.name)}さん</div>
-    <div class="what">今日のコース（${st.chosen.size - 1}か所を回って東京駅にもどる）</div>
-    <div class="km"><div><b>${km.toFixed(1)}</b><span>km</span></div><span class="chip" style="background:${C.judge[kind]}">${short}</span></div>
-    <div class="stats"><div><small>予想タイム</small><b>${Math.floor(total / 3600)}:${String(Math.floor(total % 3600 / 60)).padStart(2, "0")}</b></div>
-      <div><small>ペース</small><b>${paceText(st.pace)}/km</b></div><div><small>カロリー</small><b>${calories(km).toFixed(0)}kcal</b></div></div>
-    <div class="bar"><i style="width:${Math.max(3, Math.min(100, km / st.target * 100))}%;background:${C.judge[kind]}"></i></div>
-  </div>
-  <div class="section">コースの地図<small>丸をタップで追加・外す</small></div>
-  ${mapCard(false)}
-  <div class="section">行きたい名所<small>数字は回る順番</small></div>
-  <div class="card">${rows}</div>
-  <div class="section">設定</div>
-  <div class="card">
-    <div class="set-row"><span>走りたい距離</span><div class="stepper"><button data-act="target" data-v="-1">−</button><b>${st.target}km</b><button data-act="target" data-v="1">＋</button></div></div>
-    <div class="set-row"><span>ペース <small class="muted tiny">1kmあたり</small></span><div class="stepper"><button data-act="pace" data-v="-${PACE_STEP}">−</button><b>${paceText(st.pace)}</b><button data-act="pace" data-v="${PACE_STEP}">＋</button></div></div>
-  </div>
-  <button class="btn orange" data-act="auto">おまかせで選ぶ</button>
-  <p class="hint">走りたい距離に合わせて、名所を選んでくれる</p>
-  <button class="btn outline" data-act="clear">全部外す</button>`;
+  const spots = SPOTS.map(([name], s) => { if (!s) return ""; const on = st.chosen.has(s);
+    return `<button class="spot ${on ? "on" : ""}" data-act="toggle" data-v="${s}" aria-pressed="${on}"><span class="num ${on ? "on" : ""}">${on ? order[s] : "+"}</span>${name}</button>`; }).join("");
+  return `<div class="course">
+    <div class="card"><div class="map-wrap"><canvas class="map" data-mode="course"></canvas></div>${legend(["line", "km", "sg", "pick"])}</div>
+    <div class="side">
+      <div class="card today">
+        <small>${esc(st.name)}さんの今日のコース</small>
+        <div class="km"><div><b>${km.toFixed(1)}</b><span>km</span></div><span class="chip" style="background:${C.judge[kind]}">${short}</span></div>
+        <div class="stats"><div><small>予想タイム</small><b>${Math.floor(total / 60)}時間${String(total % 60).padStart(2, "0")}分</b></div>
+          <div><small>名所</small><b>${st.chosen.size - 1}か所</b></div><div><small>カロリー</small><b>${calories(km).toFixed(0)}kcal</b></div></div>
+      </div>
+      <div class="spots">${spots}</div>
+      <div class="sets">
+        <div class="card"><small>走りたい距離</small><div class="stepper"><button data-act="target" data-v="-1" aria-label="1km へらす">−</button><b>${st.target}km</b><button data-act="target" data-v="1" aria-label="1km ふやす">＋</button></div></div>
+        <div class="card"><small>1kmのペース</small><div class="stepper"><button data-act="pace" data-v="-${PACE_STEP}" aria-label="速くする">−</button><b>${paceText(st.pace)}</b><button data-act="pace" data-v="${PACE_STEP}" aria-label="ゆっくりにする">＋</button></div></div>
+      </div>
+      <div class="two"><button class="btn main" data-act="auto">おまかせで選ぶ</button><button class="btn" data-act="clear">全部外す</button></div>
+    </div></div>`;
 }
 
 function pageCompare() {
-  const r = st.results;
-  const rows = [["距離", "km", x => x.km, v => v.toFixed(1), 0.05], ["予想タイム", "分", x => runMinutes(x.km, st.pace), v => v.toFixed(0), 0.5],
+  const r = st.results, diff = r["1"].km - r["2"].km;
+  const head = st.chosen.size < 2 ? "名所を選ぶと比べられる" : diff < 0.05 ? "この名所だと、どっちも同じ長さ"
+    : `bitDP のほうが <em>${diff.toFixed(1)}km</em>（${minutesGap(r, st.pace)}分）短い`;
+  const rows = [["コースの長さ", "km", x => x.km, v => v.toFixed(1), 0.05], ["予想タイム", "分", x => runMinutes(x.km, st.pace), v => v.toFixed(0), 0.5],
     ["計算時間", "ミリ秒", x => x.sec * 1000, v => v < 0.1 ? v.toFixed(3) : v < 10 ? v.toFixed(2) : v.toFixed(0), 1e-12]];
-  const body = rows.map(([label, unit, get, fmt, tol]) => {
-    const best = Math.min(get(r["1"]), get(r["2"]));
-    const cell = k => `<td>${fmt(get(r[k]))}${Math.abs(get(r[k]) - best) < tol ? '<span class="best">◎</span>' : ""}</td>`;
-    return `<tr><td>${label}<small>${unit}</small></td>${cell("2")}${cell("1")}</tr>`;
+  const meters = rows.map(([label, unit, get, fmt, tol]) => {
+    const best = Math.min(get(r["1"]), get(r["2"])), top = Math.max(get(r["1"]), get(r["2"])) || 1;
+    const line = (k, name, cls, color) => `<div class="r"><span class="${cls}">${name}</span><span><b>${fmt(get(r[k]))}</b><small>${unit}</small></span>
+      <span class="best">${Math.abs(get(r[k]) - best) < tol ? "◎" : ""}</span><i style="width:${Math.max(2, get(r[k]) / top * 100)}%;background:${color}"></i></div>`;
+    return `<div class="card meter"><small>${label}</small>${line("2", "bitDP", "bd", C.blue)}${line("1", "貪欲法", "gr", C.greedy)}</div>`;
   }).join("");
-  return `
-  <p class="lead">同じ${st.chosen.size}か所を、bitDP と貪欲法の両方に渡して比べた。</p>
-  ${mapCard(true)}
-  <div class="section">くらべた結果<small>◎ がいいほう</small></div>
-  <div class="card"><table class="cmp"><tr><th></th><th class="dp">bitDP</th><th class="gr">貪欲法</th></tr>${body}</table></div>
-  <div class="section">わかったこと</div>
-  <div class="card"><ul class="found">${finding(r, st.pace).map(s => `<li>${s}</li>`).join("")}</ul></div>
-  <button class="btn navy" data-act="page" data-v="2">名所の数を変えても比べる　→</button>`;
+  const map = (k, name, cls) => `<div class="card"><div class="vs-head ${k === "1" ? "g" : ""}"><b class="${cls}">${name}</b><small id="race${k}">${k === "2" ? "全部の組み合わせから一番短く" : "いつも一番近い所へ"}</small></div>
+    <div class="map-wrap"><canvas class="map" data-mode="${k}"></canvas></div></div>`;
+  return `<div class="answer"><b>${head}</b><button class="btn main" data-act="race" ${st.chosen.size < 2 ? "disabled" : ""}>▶ 走らせる</button></div>
+    <div class="versus">${map("2", "bitDP", "bd")}${map("1", "貪欲法", "gr")}<div class="meters">${meters}</div></div>
+    ${legend(["sg", "pick"]).replace("</div>", '<span><b class="best">◎</b>いいほう</span><span>計算時間は動かすたびに少し変わる</span></div>')}`;
 }
 
 function barChart(rows, index, title) {
-  const top = Math.max(...rows.flatMap(r => [r["1"][index], r["2"][index]])) * 1.15;
-  const grid = [0, 1, 2, 3, 4].map(i => `<div class="grid" style="bottom:${i * 25}%"><span>${(top * i / 4).toFixed(index ? 1 : 0)}</span></div>`).join("");
+  const most = Math.max(...rows.flatMap(r => [r["1"][index], r["2"][index]])) * 1.08, unit = 10 ** Math.floor(Math.log10(most / 4));
+  const top = 4 * unit * [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find(m => 4 * unit * m >= most);      // きりのいい目もり
+  const grid = [0, 1, 2, 3, 4].map(i => `<div class="grid" style="bottom:${i * 25}%"><span>${(top * i / 4).toFixed(index && top < 20 ? 1 : 0)}</span></div>`).join("");
   const groups = rows.map(r => {
     const h = k => Math.max(0.5, r[k][index] / top * 100);
-    const label = index === 1 && r["2"][1] >= top * 0.12 ? `<em style="bottom:${h("2") + 1}%">${r["2"][1].toFixed(1)}</em>` : "";
+    const label = index === 1 && r["2"][1] >= top * 0.12 ? `<em style="bottom:${h("2") + 1}%">${r["2"][1].toFixed(0)}</em>` : "";
     return `<div><i style="height:${h("2")}%;background:${C.blue}"></i><i style="height:${h("1")}%;background:${C.greedy}"></i>${label}</div>`;
   }).join("");
   return `<div class="card chart"><h3>${title}</h3><div class="plot">${grid}<div class="groups">${groups}</div></div>
-    <div class="xs">${rows.map(r => `<span>${r.n}</span>`).join("")}</div><div class="xlabel">名所の数（東京駅をふくむ）</div></div>`;
+    <div class="xs">${rows.map(r => `<span>${r.n}</span>`).join("")}</div><div class="xlabel">名所の数（か所、東京駅をふくむ）</div></div>`;
 }
 
 function pageGraph() {
   if (!st.rows) return "";
-  return `
-  <p class="lead">東京駅＋ランダムに選んだ名所で、4〜15か所をそれぞれ3回ずつ計算した平均（毎回同じ組み合わせになるようにしてある）。</p>
-  <div class="keys"><span><i style="background:${C.blue}"></i>bitDP</span><span><i style="background:${C.greedy}"></i>貪欲法</span></div>
-  ${barChart(st.rows, 0, "コースの長さ（km）")}
-  ${barChart(st.rows, 1, "計算時間（ミリ秒）")}
-  <div class="section">わかったこと</div>
-  <div class="card"><ul class="found">${sizesFinding(st.rows).map(s => `<li>${s}</li>`).join("")}</ul></div>`;
+  const [a, b] = sizesFinding(st.rows);
+  return `<div class="answer" style="min-height:84px"><div><b style="font-size:19px">${a}</b><div>${b}</div></div></div>
+  <div class="charts">${barChart(st.rows, 0, "コースの長さ（km）")}${barChart(st.rows, 1, "計算時間（ミリ秒）")}</div>
+  <div class="keys" style="margin-top:12px"><span><i style="background:${C.blue}"></i>bitDP</span><span><i style="background:${C.greedy}"></i>貪欲法</span><small>どっちにも同じ名所を渡している</small></div>`;
 }
 
 function pageScale() {
   const rows = st.scale;
   if (!rows) return "";
-  const colors = { "貪欲法": C.greedy, "bitDP": C.blue, "全探索": C.purple };
-  const rule = { "貪欲法": "n × n 回くらい", "bitDP": "n × n × 2ⁿ 回くらい", "全探索": "(n−1)! 通りためす" };
-  const logs = rows.flatMap(r => Object.keys(colors).map(k => Math.log10(Math.max(r[k][1], 1e-7))));
+  const color = { "貪欲法": C.greedy, "bitDP": C.blue, "全探索": C.purple }, ink = { "貪欲法": C.greedyInk, "bitDP": C.blueInk, "全探索": C.purpleInk };
+  const logs = rows.flatMap(r => Object.keys(color).map(k => Math.log10(Math.max(r[k][1], 1e-7))));
   const low = Math.min(...logs), high = Math.max(...logs);
-  const cards = Object.entries(colors).map(([name, color]) => `
-    <div class="card"><div class="algo-head" style="border-color:${color}"><b style="color:${color}">${name}</b><small>${rule[name]}</small></div>
-    ${rows.map((r, i) => {
-      const [count, sec] = r[name], k = (Math.log10(Math.max(sec, 1e-7)) - low) / (high - low || 1);
-      return `<div class="srow"><div class="n">${r.n}か所<small>（${i + 1}倍）</small></div>
-        <div class="t">${timeText(sec)}${name === "全探索" && r.guess ? "（目安）" : ""}<small>計算 ${countText(count)}回</small></div>
-        <div class="lb"><i style="width:${Math.max(4, k * 100)}%;background:${color}"></i></div></div>`;
-    }).join("")}</div>`).join("");
   const [g, d, a] = ["貪欲法", "bitDP", "全探索"].map(k => rows.map(r => r[k][1]));
   const d20 = d[2] * 2 ** 5 * (20 / 15) ** 2, d30 = d[2] * 2 ** 15 * (30 / 15) ** 2;
-  const found = [["貪欲法", `名所が2倍で約${(g[1] / g[0]).toFixed(0)}倍、3倍で約${(g[2] / g[0]).toFixed(0)}倍。増えてもずっと一瞬で終わる。`],
-    ["bitDP", `1か所増えるごとに約2倍。2倍（10か所）で約${(d[1] / d[0]).toFixed(0)}倍、3倍（15か所）で約${(d[2] / d[0]).toLocaleString(undefined, { maximumFractionDigits: 0 })}倍。このまま増やすと、20か所で${timeText(d20)}、30か所で${timeText(d30)}くらいになる見こみ。`],
-    ["全探索", `2倍（10か所）でもう${timeText(a[1])}。3倍（15か所）だと${timeText(a[2])}かかるので使えない。`]];
-  const why = [["貪欲法", "毎回「残りの中で一番近い所」をさがすだけなので、n か所なら n × n 回くらいで終わる。"],
-    ["bitDP", "「どの名所を回ったか」の組み合わせが 2ⁿ 通りあるので、1か所増えると表が2倍になる。"],
-    ["全探索", "並べ方が (n−1)! 通りあるので、1か所増えるたびに何倍にもなる（10か所→11か所で10倍）。"]];
-  const block = list => `<div class="card explain">${list.map(([n, t]) => `<p><b style="color:${colors[n]}">${n}</b>${t}</p>`).join("")}</div>`;
-  return `<p class="lead">同じ名所（一覧の上から5・10・15か所）で、3つのやり方の計算時間を測った。数字は動かすたびに少し変わる。</p>
-  ${cards}<p class="lead tiny">棒の長さは時間の「桁」（10倍ごとに同じだけのびる）</p>
-  <div class="section">わかったこと</div>${block(found)}<div class="section">どうしてこうなるか</div>${block(why)}`;
+  const say = { "貪欲法": "増えてもずっと一瞬", "bitDP": "15か所くらいまでなら使える", "全探索": "3倍になると終わらない" };
+  const more = {
+    "貪欲法": `毎回「残りの中で一番近い所」をさがすだけなので、n か所なら n × n 回くらいで終わる。2倍で約${(g[1] / g[0]).toFixed(0)}倍、3倍で約${(g[2] / g[0]).toFixed(0)}倍。`,
+    "bitDP": `「どの名所を回ったか」の組み合わせが 2ⁿ 通りあるので、1か所増えると表が2倍になる（n × n × 2ⁿ 回くらい）。2倍で約${(d[1] / d[0]).toFixed(0)}倍、3倍で約${Math.round(d[2] / d[0]).toLocaleString()}倍。20か所で${timeText(d20)}、30か所で${timeText(d30)}くらいになる見こみ。`,
+    "全探索": `並べ方が (n−1)! 通りあるので、1か所増えるたびに何倍にもなる（10か所→11か所で10倍）。15か所の時間は、10か所の結果から計算した目安。` };
+  return `<div class="three">${Object.keys(color).map(name => `<div class="card algo" style="border-top-color:${color[name]}">
+    <h2 style="color:${ink[name]}">${name}</h2><p class="say">${say[name]}</p>
+    ${rows.map((r, i) => { const [count, sec] = r[name], k = (Math.log10(Math.max(sec, 1e-7)) - low) / (high - low || 1);
+      return `<div class="srow"><span>${r.n}か所<br><small>${i ? `${i + 1}倍` : "もと"}</small></span><span><b>${timeText(sec)}</b><br><small>計算 ${countText(count)}回${name === "全探索" && r.guess ? "（目安）" : ""}</small></span>
+        <div class="lb"><i style="width:${Math.max(4, k * 100)}%;background:${color[name]}"></i></div></div>`; }).join("")}
+    <details><summary>どうして？</summary>${more[name]}</details></div>`).join("")}</div>
+    <p class="foot">棒は、時間が10倍になるごとに同じだけのびる。同じ名所を3つのやり方に渡して測った。</p>`;
 }
 
+const WHYS = [["回る順番を決めるタスク", "東京駅を出て、選んだ名所を全部回って戻ってくるので「回る順番を決める」タスク（B）になる。"],
+  ["遠回りしたくない", "観光客といっしょに走るので、むだに遠回りしたくない。だから必ず最短になる bitDP にした。"],
+  ["多くても15か所", "全探索だと約870億通りで終わらないけど、15か所までなら bitDP で出せる（Python 版で約1秒）。"],
+  ["貪欲法と比べた理由", "貪欲法は、人が地図を見て「次は一番近い所」と決めるのに近いので、比べる相手にした。"],
+  ["ほかを使わない理由", "幅優先探索・ダイクストラ法は2つの地点の間の道を見つけるもので、回る順番は決められないので使っていない。"]];
+
 function pageExplain() {
-  const seg = `<div class="seg">${["アルゴリズムの選び方", "アプリの使い方"].map((t, i) =>
-    `<button class="${st.sub === i ? "on" : ""}" data-act="sub" data-v="${i}">${t}</button>`).join("")}</div>`;
+  const seg = `<div class="seg">${["やり方の選び方", "アプリの使い方"].map((t, i) => `<button class="${st.sub === i ? "on" : ""}" data-act="sub" data-v="${i}">${t}</button>`).join("")}</div>`;
   if (st.sub === 0) {
     const tasks = [
-      ["A　道をさがす", C.green, "スタートからゴールまでの道を見つける", "例）迷路、倉庫のロボット、避難の道",
-        [["幅優先探索", "どのマスも同じ時間で通れるとき。通るマスが一番少ない道"], ["ダイクストラ法", "場所によって時間がちがうとき。一番早く着く道"]]],
-      ["B　回る順番を決める", C.blue, "いくつかの場所を全部回る順番を決める", "例）配達のルート、見回り、この朝ランツアー",
-        [["全探索", "場所が少ない（8か所くらいまで）。全部ためすので必ず最短"], ["bitDP", "15か所くらいまでで、必ず最短がほしいとき"], ["貪欲法", "場所がもっと多いとき、すぐ答えがほしいとき"]]],
-      ["C　つながりを調べる", C.purple, "どこまでつながっているかを調べる", "例）ネットワーク、停電がどこまで広がるか",
-        [["深さ優先探索", "つながっている所を全部たどりたいとき"], ["幅優先探索", "近い順に、何段目かも知りたいとき"]]]];
-    return seg + `<div class="section">どんなときに、どれを使う？<small>後期の6つ</small></div>` +
-      tasks.map(([title, color, what, ex, algos]) => `<div class="card pad task ${color === C.blue ? "mine" : ""}">
-        ${color === C.blue ? '<span class="badge">この作品はここ</span>' : ""}<h3 style="border-color:${color}">${title}</h3>
-        <div class="what">${what}</div><div class="ex">${ex}</div>
-        ${algos.map(([n, w]) => `<div class="algo-item"><b style="color:${color}">${n}</b><p>${w}</p></div>`).join("")}</div>`).join("") +
-      `<div class="section">この作品で bitDP を選んだ理由</div><div class="card"><ol class="reasons">
-        <li>東京駅を出て、選んだ名所を全部回って戻ってくるので「回る順番を決める」タスク（B）になる。</li>
-        <li>観光客といっしょに走るので、むだに遠回りしたくない。だから必ず最短になる bitDP にした。</li>
-        <li>名所は多くても15か所。全探索だと約870億通りで終わらないけど、bitDP ならすぐ出せる（Python 版で約1秒）。</li>
-        <li>貪欲法は、人が地図を見て「次は一番近い所」と決めるのに近いので、比べる相手にした。</li>
-        <li>幅優先探索・ダイクストラ法は2つの地点の間の道を見つけるもので、順番は決められないので使っていない。</li></ol></div>`;
+      ["A　道をさがす", C.green, C.greenInk, "迷路、倉庫のロボット、避難の道", [["幅優先探索", "どのマスも同じ時間で通れるとき。マスが一番少ない道"], ["ダイクストラ法", "場所で時間がちがうとき。一番早く着く道"]]],
+      ["B　回る順番を決める", C.blue, C.blueInk, "配達のルート、見回り、朝ランツアー", [["bitDP", "15か所くらいまで。必ず最短"], ["貪欲法", "もっと多いとき、すぐ答えがほしいとき"], ["全探索", "8か所くらいまで。全部ためして必ず最短"]]],
+      ["C　つながりを調べる", C.purple, C.purpleInk, "ネットワーク、停電の広がり", [["深さ優先探索", "つながっている所を全部たどるとき"], ["幅優先探索", "近い順に、何段目かも知りたいとき"]]]];
+    return seg + `<div class="three">${tasks.map(([title, color, ink, ex, algos]) => `<div class="card task ${color === C.blue ? "mine" : ""}" style="border-top-color:${color}">
+        <h3>${title}${color === C.blue ? '<span class="badge">この作品</span>' : ""}</h3><p>${ex}</p>
+        <dl>${algos.map(([n, w]) => `<dt style="color:${ink}">${n}</dt><dd>${w}</dd>`).join("")}</dl></div>`).join("")}</div>
+      <h2 class="sec">bitDP を選んだ理由</h2>
+      <div class="whys">${WHYS.map(([t], i) => `<button class="${st.why === i ? "on" : ""}" data-act="why" data-v="${i}">${t}</button>`).join("")}</div>
+      <div class="why-text">${WHYS[st.why][1]}</div>`;
   }
-  const ops = [["名所の丸・一覧のスイッチ", "行きたい名所を選ぶ・やめる"], ["下のタブ", "ページを変える"], ["走りたい距離の −／＋", "1km ずつ変える"],
-    ["ペースの −／＋", "15秒ずつ変える"], ["おまかせ", "距離に合わせて名所を選ぶ"], ["全部外す", "東京駅だけにもどす"]];
-  return seg + `<div class="section">このアプリについて</div><div class="card explain">
-    <p>ホテルや旅行会社が、観光客と朝ランで東京の名所を回るコースを作るためのアプリ。</p>
-    <p>行きたい名所を選ぶと、東京駅から全部回って戻る一番短いコースが出る。</p>
-    <p>走りたい距離を決めておくと、そのコースがちょうどいいかも分かる。</p></div>
-  <div class="section">使っているアルゴリズム</div><div class="card explain">
-    <p><b style="color:${C.blue}">bitDP（第10回）</b>回った名所の組み合わせごとに、一番短い長さを表にしていく。必ず最短になるけど、名所が増えると計算に時間がかかる。</p>
-    <p><b style="color:${C.greedy}">貪欲法（第9回）</b>今いる場所から一番近い名所に順番に行く。すぐ出るけど、遠回りになることがある。</p>
-    <p><b style="color:${C.purple}">全探索（第8回）</b>全部の順番をためす。bitDP の答えが本当に最短かを確かめるのに使った。</p></div>
-  <div class="section">地図の見かた</div><div class="card">${legend(true)}</div>
-  <div class="section">操作</div><div class="card ops">${ops.map(([k, w]) => `<div><b>${k}</b><span>${w}</span></div>`).join("")}</div>
-  <div class="card pad web-note">この Web 版は、授業で Python（pygame）で作ったアプリを、スマホでも開けるように JavaScript で書き直したもの。
-    アルゴリズムは同じ。ブラウザのほうが計算が速いので、計算時間の数字は Python 版より小さくなる。<br>地図データ © OpenStreetMap contributors</div>
-  <button class="btn danger" data-act="logout">ログアウト</button>`;
+  const ops = [["地図の丸・名所のボタン", "行きたい名所を選ぶ・やめる"], ["−／＋", "距離を1km、ペースを15秒ずつ変える"], ["おまかせ", "走りたい距離に合わせて名所を選ぶ"],
+    ["全部外す", "東京駅だけにもどす"], ["走らせる", "2つのコースを同じ速さで走って比べる"], ["キーボード", "1〜5 でページ、← → で距離、↑ ↓ でペース"]];
+  return seg + `<div class="card pad">ホテルや旅行会社が、観光客と朝ランで東京の名所を回るコースを作るためのアプリ。</div>
+    <h2 class="sec">使っているやり方</h2><div class="three">
+    <div class="card task" style="border-top-color:${C.blue}"><h3 class="bd">bitDP<small>（第10回）</small></h3>回った名所の組み合わせごとに、一番短い長さを表にしていく。必ず最短だけど、名所が増えると時間がかかる。</div>
+    <div class="card task" style="border-top-color:${C.greedy}"><h3 class="gr">貪欲法<small>（第9回）</small></h3>今いる場所から一番近い名所に順番に行く。すぐ出るけど、遠回りになることがある。</div>
+    <div class="card task" style="border-top-color:${C.purple}"><h3 style="color:${C.purpleInk}">全探索<small>（第8回）</small></h3>全部の順番をためす。bitDP の答えが本当に最短かを確かめるのに使った。</div></div>
+    <h2 class="sec">操作</h2><div class="card pad ops">${ops.map(([k, w]) => `<div><b class="bd">${k}</b>${w}</div>`).join("")}</div>
+    <h2 class="sec">地図の見かた</h2><div class="card pad">${legend(["line", "dash", "km", "sg", "pick", "plus"])}</div>
+    <p class="foot">Python（pygame）で作ったアプリを JavaScript で書き直したもの。ブラウザのほうが計算が速い。地図データ © OpenStreetMap contributors
+      <button class="link" data-act="logout">ログアウト</button></p>`;
 }
 
 const PAGES = [pageCourse, pageCompare, pageGraph, pageScale, pageExplain];
@@ -368,26 +337,31 @@ const PAGES = [pageCourse, pageCompare, pageGraph, pageScale, pageExplain];
 function render(keepScroll = true) {
   $("login-target").textContent = `${st.target} km`;
   if ($("main").hidden) return;
-  const content = $("content"), y = content.scrollTop;
-  $("page-title").textContent = TABS[st.page][1];
-  $("avatar").textContent = st.name.slice(0, 1);
+  const content = $("content"), y = content.scrollTop, [, title, what, how] = TABS[st.page];
+  const focus = document.activeElement?.dataset?.act ? [document.activeElement.dataset.act, document.activeElement.dataset.v] : null;
+  $("page-title").textContent = title; $("page-what").textContent = what;
+  $("page-how").textContent = how; $("page-how").hidden = !how;
+  $("avatar").textContent = [...st.name][0]; $("who").textContent = st.name + "さん";
   content.innerHTML = PAGES[st.page]();
-  $("tabs").innerHTML = TABS.map(([label, , icon], i) =>
-    `<button class="${i === st.page ? "on" : ""}" data-act="page" data-v="${i}"><span class="icon"><svg viewBox="0 0 24 24">${icon}</svg></span>${label}</button>`).join("");
+  $("tabs").innerHTML = TABS.map(([label, , , , icon], i) =>
+    `<button class="${i === st.page ? "on" : ""}" ${i === st.page ? 'aria-current="page"' : ""} data-act="page" data-v="${i}"><svg viewBox="0 0 24 24">${icon}</svg>${label}</button>`).join("");
   content.scrollTop = keepScroll ? y : 0;
+  if (focus) document.querySelector(`#main [data-act="${focus[0]}"]${focus[1] === undefined ? "" : `[data-v="${focus[1]}"]`}`)?.focus({ preventScroll: true });   // キーボードで続けて押せるように
   drawMap();
 }
 
 // ---------- 地図（canvas） ----------
-let mapCache = null;
-function mapBox() {               // 名所のまわりだけを切りぬく（地図の目もり）
+let mapCache = {};
+function mapBox(w, h) {           // 名所が全部入る四角を、画面の形に合わせて広げる（地図の目もり）
   const xs = SPOTS.map(s => s[1]), ys = SPOTS.map(s => s[2]);
-  const left = Math.min(...xs) - 0.9, top = Math.min(...ys) - 0.9;
-  return { left, top, w: Math.max(...xs) + 3 - left, h: Math.max(...ys) + 1.65 - top };
+  let left = Math.min(...xs) - 1, right = Math.max(...xs) + 2.6, top = Math.min(...ys) - 1.1, bottom = Math.max(...ys) + 2.2;
+  const need = w / h, bw = right - left, bh = bottom - top;
+  if (bw / bh < need) { const more = bh * need - bw; left -= more / 2; right += more / 2; } else { const more = bw / need - bh; top -= more / 2; bottom += more / 2; }
+  return { left, top, w: right - left, h: bottom - top };
 }
 
 function drawBackground(w, h, dpr) {
-  const box = mapBox(), s = w / box.w;
+  const box = mapBox(w, h), s = w / box.w;
   const cv = document.createElement("canvas");
   cv.width = w * dpr; cv.height = h * dpr;
   const g = cv.getContext("2d");
@@ -407,7 +381,7 @@ function drawBackground(w, h, dpr) {
     g.strokeStyle = roads[level][0]; g.lineWidth = roads[level][1] * k;
     mapData.roads[level].forEach(l => { path(l); g.stroke(); });
   }
-  g.font = "600 11px sans-serif"; g.textAlign = "center";
+  g.font = "600 13px sans-serif"; g.textAlign = "center";
   AREA_NAMES.forEach(([n, lat, lon, col]) => { const [x, y] = P(fromLatLon(lat, lon)); g.fillStyle = col; g.fillText(n, x, y); });
   return cv;
 }
@@ -423,65 +397,89 @@ function walk(points, every) {    // 折れ線の上を every ごとに歩いて
   return out;
 }
 
-function drawMap() {
-  const cv = $("map");
-  if (!cv) return;
-  const greedyToo = !!cv.dataset.greedy, box = mapBox();
-  const w = cv.clientWidth, h = Math.round(w * box.h / box.w), dpr = window.devicePixelRatio || 1;
-  cv.style.height = h + "px"; cv.width = w * dpr; cv.height = h * dpr;
-  if (!mapCache || mapCache.w !== w || mapCache.dpr !== dpr) mapCache = { w, dpr, img: drawBackground(w, h, dpr) };
+function drawMap() { document.querySelectorAll("canvas.map").forEach(drawOneMap); }
+
+const RACE_SEC = 9;                // 長いほうのコースを走り終わるまでの秒数
+function drawOneMap(cv) {
+  const mode = cv.dataset.mode, w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (!w || !h) return;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const id = `${w}x${h}x${dpr}`, box = mapBox(w, h);
+  if (!mapCache[id]) mapCache[id] = drawBackground(w, h, dpr);
   const g = cv.getContext("2d");
-  g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(mapCache.img, 0, 0); g.scale(dpr, dpr);
+  g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(mapCache[id], 0, 0); g.scale(dpr, dpr);
   const s = w / box.w, P = sp => [(sp[1] - box.left) * s, (sp[2] - box.top) * s];
-  const numbers = [...st.chosen].sort((a, b) => a - b), r = st.results;
+  const numbers = [...st.chosen].sort((a, b) => a - b), key = mode === "1" ? "1" : "2", course = mode === "course";
+  const pts = st.results[key].route.map(i => P(SPOTS[numbers[i]]));
   g.lineJoin = g.lineCap = "round";
-  const line = (pts, color, width, dash) => { g.setLineDash(dash || []); g.strokeStyle = color; g.lineWidth = width; g.beginPath();
+  const line = (color, width, dash) => { g.setLineDash(dash || []); g.strokeStyle = color; g.lineWidth = width; g.beginPath();
     pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); g.setLineDash([]); };
   if (numbers.length >= 2) {
-    if (greedyToo) { const pts = r["1"].route.map(i => P(SPOTS[numbers[i]])); line(pts, "#fff", 7, [10, 6]); line(pts, C.greedy, 4, [10, 6]); }
-    const pts = r["2"].route.map(i => P(SPOTS[numbers[i]]));
-    line(pts, "#fff", 8); line(pts, C.blue, 5);
-    g.strokeStyle = "#fff"; g.lineWidth = 2;
-    walk(pts, 46).forEach(([x, y, a]) => { g.beginPath(); g.moveTo(x + 5 * Math.cos(a + 2.5), y + 5 * Math.sin(a + 2.5));
-      g.lineTo(x + 4 * Math.cos(a), y + 4 * Math.sin(a)); g.lineTo(x + 5 * Math.cos(a - 2.5), y + 5 * Math.sin(a - 2.5)); g.stroke(); });
-    g.font = "700 9px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
-    walk(pts, s / KM_PER_UNIT).forEach(([x, y], i) => { g.fillStyle = C.dark; g.beginPath(); g.arc(x, y, 8, 0, 7); g.fill();
-      g.strokeStyle = C.lime; g.lineWidth = 2; g.stroke(); g.fillStyle = C.lime; g.fillText(i + 1, x, y + 0.5); });
+    const dash = key === "1" ? [12, 9] : null;
+    line("#fff", 10); line(key === "1" ? C.greedy : C.blue, 6, dash);
+    if (key === "2") { g.strokeStyle = "#fff"; g.lineWidth = 2;     // 進む向き
+      walk(pts, 52).forEach(([x, y, a]) => { g.beginPath(); g.moveTo(x + 5 * Math.cos(a + 2.5), y + 5 * Math.sin(a + 2.5));
+        g.lineTo(x + 4 * Math.cos(a), y + 4 * Math.sin(a)); g.lineTo(x + 5 * Math.cos(a - 2.5), y + 5 * Math.sin(a - 2.5)); g.stroke(); }); }
+    if (course) { g.font = "700 11px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+      walk(pts, s / KM_PER_UNIT).forEach(([x, y], i) => { g.fillStyle = C.dark; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill();
+        g.strokeStyle = C.lime; g.lineWidth = 2; g.stroke(); g.fillStyle = C.lime; g.fillText(i + 1, x, y + 0.5); }); }
   }
-  const order = orderOf();
+  const order = orderOf(key), R0 = course ? 12 : 11, places = [];
   g.textBaseline = "middle";
   SPOTS.forEach((sp, i) => {
     const [x, y] = P(sp), on = st.chosen.has(i);
-    g.beginPath(); g.arc(x, y, i === 0 ? 13 : on ? 11 : 9, 0, 7); g.fillStyle = "#fff"; g.fill();
-    g.beginPath(); g.arc(x, y, i === 0 ? 11 : 9, 0, 7);
-    if (i === 0) { g.fillStyle = C.dark; g.fill(); } else if (on) { g.fillStyle = C.blue; g.fill(); }
-    else { g.strokeStyle = C.gray; g.lineWidth = 2; g.stroke(); }
-    g.font = "700 10px sans-serif"; g.textAlign = "center";
-    g.fillStyle = i === 0 ? C.lime : on ? "#fff" : C.gray;
-    g.fillText(i === 0 ? "S" : on ? order[i] ?? "" : "+", x, y + 0.5);
-    g.font = "600 9px sans-serif"; g.textAlign = "left";
-    const tw = g.measureText(sp[0]).width;
-    g.fillStyle = on ? C.dark : "#fff"; roundRect(g, x + 12, y - 8, tw + 8, 15, 5); g.fill();
-    g.fillStyle = on ? "#fff" : C.dark; g.fillText(sp[0], x + 16, y);
+    if (!on && !course) return;
+    g.beginPath(); g.arc(x, y, (i === 0 ? R0 + 2 : R0) + 2, 0, 7); g.fillStyle = "#fff"; g.fill();
+    g.beginPath(); g.arc(x, y, i === 0 ? R0 + 2 : on ? R0 : R0 - 1, 0, 7);
+    if (on) { g.fillStyle = i === 0 ? C.dark : key === "1" ? C.greedyInk : C.blueInk; g.fill(); } else { g.strokeStyle = C.gray; g.lineWidth = 2; g.stroke(); }
+    g.font = "700 13px sans-serif"; g.textAlign = "center"; g.fillStyle = i === 0 ? C.lime : on ? "#fff" : "#756b8c";
+    g.fillText(i === 0 ? "S" : on ? order[i] : "+", x, y + 0.5);
+    places.push([sp[0], x, y, on]);
   });
-  const km = s / KM_PER_UNIT;     // 縮尺・方位・クレジット
-  g.fillStyle = "#fff"; roundRect(g, 10, h - 30, km + 16, 22, 7); g.fill();
-  g.strokeStyle = C.dark; g.lineWidth = 3; g.beginPath(); g.moveTo(18, h - 14); g.lineTo(18 + km, h - 14); g.stroke();
-  g.fillStyle = C.dark; g.font = "600 9px sans-serif"; g.textAlign = "center"; g.fillText("1 km", 18 + km / 2, h - 23);
-  g.fillStyle = "#fff"; g.beginPath(); g.arc(w - 22, 22, 14, 0, 7); g.fill();
-  g.fillStyle = C.red; g.beginPath(); g.moveTo(w - 22, 10); g.lineTo(w - 27, 22); g.lineTo(w - 17, 22); g.fill();
-  g.fillStyle = C.dark; g.fillText("N", w - 22, 28);
-  const credit = "地図データ © OpenStreetMap contributors";
-  g.textAlign = "left"; const cw = g.measureText(credit).width;
-  g.fillStyle = "#fff"; roundRect(g, w - cw - 14, h - 20, cw + 8, 15, 4); g.fill();
-  g.fillStyle = C.dark; g.fillText(credit, w - cw - 10, h - 12);
+  if (course) {                    // 名所の名前。丸やほかの名前と重ならない側（右・左・下・上）に置く
+    g.font = "600 13px sans-serif"; g.textAlign = "left";
+    const used = places.map(([, x, y]) => [x - 13, y - 13, x + 13, y + 13]);
+    places.forEach(([name, x, y, on]) => {
+      const tw = g.measureText(name).width + 12, cands = [[x + 16, y - 10], [x - 16 - tw, y - 10], [x - tw / 2, y + 16], [x - tw / 2, y - 36]];
+      const hit = ([a, b]) => (a < 4 || a + tw > w - 4 ? 500 : 0) + used.reduce((sum, u) => sum + Math.max(0, Math.min(a + tw, u[2]) - Math.max(a, u[0])) * Math.max(0, Math.min(b + 20, u[3]) - Math.max(b, u[1])), 0);
+      const [a, b] = cands.reduce((m, c) => hit(c) < hit(m) ? c : m); used.push([a, b, a + tw, b + 20]);
+      g.fillStyle = on ? "rgba(90,78,120,.94)" : "rgba(255,255,255,.94)"; roundRect(g, a, b, tw, 20, 7); g.fill();
+      g.fillStyle = on ? "#fff" : C.dark; g.fillText(name, a + 6, b + 10.5);
+    });
+  }
+  if (st.race && !course && numbers.length >= 2) {     // 走っている人（同じ速さなので、短いコースのほうが先に着く）
+    const t = (performance.now() - st.race) / 1000, far = Math.max(st.results["1"].km, st.results["2"].km), done = Math.min(1, t / RACE_SEC * far / st.results[key].km);
+    let rest = done * pts.slice(1).reduce((sum, p, i) => sum + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]), 0), at = pts[0];
+    for (let i = 0; i + 1 < pts.length; i++) { const d = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+      if (rest <= d) { const k = d ? rest / d : 0; at = [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * k, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * k]; break; } rest -= d; at = pts[i + 1]; }
+    g.imageSmoothingQuality = "high"; drawPerson(g, key === "2" ? "girl" : "boy", at[0], at[1] + 4, 84, done < 1 ? t : 0.1);
+    const km = st.results[key].km * done;
+    $("race" + key).textContent = done < 1 ? `${km.toFixed(1)}km` : `ゴール！ ${st.results[key].km.toFixed(1)}km・${runMinutes(st.results[key].km, st.pace).toFixed(0)}分`;
+  }
+  const km = s / KM_PER_UNIT;      // 縮尺・方位・クレジット
+  g.fillStyle = "rgba(255,255,255,.92)"; roundRect(g, 10, h - 36, km + 18, 27, 8); g.fill();
+  g.strokeStyle = C.dark; g.lineWidth = 3; g.beginPath(); g.moveTo(19, h - 15); g.lineTo(19 + km, h - 15); g.stroke();
+  g.fillStyle = C.dark; g.font = "600 12px sans-serif"; g.textAlign = "center"; g.fillText("1 km", 19 + km / 2, h - 26);
+  g.fillStyle = "#fff"; g.beginPath(); g.arc(w - 24, 24, 16, 0, 7); g.fill();
+  g.fillStyle = C.red; g.beginPath(); g.moveTo(w - 24, 11); g.lineTo(w - 30, 24); g.lineTo(w - 18, 24); g.fill();
+  g.fillStyle = C.dark; g.fillText("N", w - 24, 31);
+  const credit = "© OpenStreetMap contributors";
+  g.font = "500 11px sans-serif"; g.textAlign = "left"; const cw = g.measureText(credit).width;
+  g.fillStyle = "rgba(255,255,255,.85)"; roundRect(g, w - cw - 14, h - 22, cw + 9, 17, 4); g.fill(); g.fillStyle = C.dark; g.fillText(credit, w - cw - 10, h - 13);
+}
+
+function raceLoop() {              // 走り終わるまで描き続ける
+  if (!st.race || st.page !== 1 || $("main").hidden) { st.race = null; return; }
+  drawMap();
+  if (performance.now() - st.race > RACE_SEC * 1000 + 100) return;      // 着いたところで止めておく
+  requestAnimationFrame(raceLoop);
 }
 function roundRect(g, x, y, w, h, r) { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); }
 
 function tapMap(ev) {
-  const cv = ev.target, rect = cv.getBoundingClientRect(), box = mapBox(), s = rect.width / box.w;
+  const cv = ev.target, rect = cv.getBoundingClientRect(), box = mapBox(rect.width, rect.height), s = rect.width / box.w;
   const x = ev.clientX - rect.left, y = ev.clientY - rect.top;
-  let best = -1, bestD = 20;
+  let best = -1, bestD = 22;
   SPOTS.forEach((sp, i) => { const d = Math.hypot((sp[1] - box.left) * s - x, (sp[2] - box.top) * s - y); if (i && d < bestD) { best = i; bestD = d; } });
   if (best > 0) act("toggle", best);
 }
@@ -493,6 +491,7 @@ function busy(text, work) {
 }
 
 function act(kind, v) {
+  if (kind !== "race") st.race = null;
   if (kind === "target") st.target = Math.max(TARGET_MIN, Math.min(TARGET_MAX, st.target + v));
   else if (kind === "pace") st.pace = Math.max(FASTEST, Math.min(SLOWEST, st.pace + v));
   else if (kind === "toggle" || kind === "auto" || kind === "clear") {
@@ -505,6 +504,8 @@ function act(kind, v) {
     if (v === 3 && !st.scale) return busy("2倍・3倍で計算中…", () => { st.scale = scaleTest(); });
     return;
   } else if (kind === "sub") { st.sub = v; return render(false); }
+  else if (kind === "why") st.why = v;
+  else if (kind === "race") { st.race = performance.now(); return raceLoop(); }
   else if (kind === "guest" || kind === "login") {
     st.name = kind === "login" && $("nickname").value.trim() ? $("nickname").value.trim() : "ゲスト";
     $("login").hidden = true; $("main").hidden = false; st.page = 0; return render(false);
@@ -513,86 +514,16 @@ function act(kind, v) {
 }
 
 document.addEventListener("click", ev => {
-  if (ev.target.id === "map") return tapMap(ev);
+  if (ev.target.dataset.mode === "course") return tapMap(ev);
   const b = ev.target.closest("[data-act]");
   if (b) act(b.dataset.act, b.dataset.v === undefined ? undefined : Number(b.dataset.v));
 });
 $("login-form").addEventListener("submit", ev => { ev.preventDefault(); act("login"); });
-window.addEventListener("resize", () => drawMap());
+document.addEventListener("keydown", ev => {      // キーボードの操作（Python 版と同じ）
+  if ($("main").hidden || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  const keys = { ArrowLeft: ["target", -1], ArrowRight: ["target", 1], ArrowUp: ["pace", -PACE_STEP], ArrowDown: ["pace", PACE_STEP], a: ["auto"], c: ["clear"] };
+  const todo = keys[ev.key] || (/^[1-5]$/.test(ev.key) ? ["page", Number(ev.key) - 1] : null);
+  if (todo) { ev.preventDefault(); act(...todo); }
+});
+window.addEventListener("resize", () => { mapCache = {}; drawMap(); });
 render();
-
-// ---------- ログイン画面の、走る2人（Python 版の draw_runner と同じ動き） ----------
-const RUNNERS = {
-  girl: { hair: "#9a6650", shirt: "#ffb6c9", bottom: "#cdbdf6", shoe: "#ff9fb8" },
-  boy: { hair: "#6e4c3c", shirt: "#a8e4cf", bottom: "#a9cbf4", shoe: "#8fb6f3" },
-};
-const SKIN = "#ffe1cf", FACE = "#ffe6d6", EYE = "#4a4063", CHEEK = "#ffb6c8";
-
-function shade(hex, k = 0.88) {   // 奥の手足は少し暗くして、前後が分かるように
-  const n = parseInt(hex.slice(1), 16);
-  return `rgb(${[16, 8, 0].map(b => Math.round((n >> b & 255) * k)).join(",")})`;
-}
-
-function drawRunner(g, kind, cx, ground, t, scale) {
-  const c = RUNNERS[kind], rad = d => d * Math.PI / 180;
-  const phase = t / 0.62 * 2 * Math.PI + (kind === "boy" ? 1.3 : 0);
-  const P = ([x, y]) => [cx + x * scale, ground + y * scale];
-  const toward = (p, len, a) => [p[0] + len * Math.sin(a), p[1] + len * Math.cos(a)];
-  const line = (a, b, width, color) => {
-    g.strokeStyle = color; g.lineWidth = width * scale; g.lineCap = "round";
-    g.beginPath(); g.moveTo(...P(a)); g.lineTo(...P(b)); g.stroke();
-  };
-  const hip = [0, -62 - 3 * Math.cos(2 * phase)];
-  const shoulder = [hip[0] + 7, hip[1] - 34], head = [shoulder[0] + 5, shoulder[1] - 15];
-  const leg = (ph, near) => {
-    const a = rad(32) * Math.sin(ph), k = rad(12 + 70 * (0.5 + 0.5 * Math.cos(ph)) ** 2);
-    const knee = toward(hip, 31, a), ankle = toward(knee, 30, a - k), toe = [ankle[0] + 11, ankle[1] + 1.5];
-    const f = col => near ? col : shade(col);
-    line(knee, ankle, 7, f(SKIN)); line(hip, knee, 9, f(SKIN));
-    line(hip, toward(hip, 12, a), 10, f(c.bottom)); line(ankle, toe, 6, f(c.shoe));
-  };
-  const arm = (ph, near) => {
-    const b = rad(-38) * Math.sin(ph), elbow = toward(shoulder, 21, b), hand = toward(elbow, 18, b + rad(95));
-    const f = col => near ? col : shade(col);
-    line(elbow, hand, 5.5, f(SKIN)); line(shoulder, elbow, 6.5, f(SKIN)); line(shoulder, toward(shoulder, 8, b), 8, f(c.shirt));
-  };
-  const poly = (pts, color) => { g.fillStyle = color; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(...P(p)) : g.moveTo(...P(p))); g.fill(); };
-  const circle = (p, r, color) => { g.fillStyle = color; g.beginPath(); g.arc(...P(p), r * scale, 0, 7); g.fill(); };
-  g.fillStyle = "rgba(90,78,120,.14)";                       // かげ
-  g.beginPath(); g.ellipse(cx + 4 * scale, ground, 20 * scale * (1 - 0.15 * Math.abs(Math.sin(phase))), 3.5 * scale, 0, 0, 7); g.fill();
-  arm(phase + Math.PI, false); leg(phase + Math.PI, false);  // 奥の腕・足
-  line(hip, shoulder, 16, c.shirt);                          // 体
-  line([hip[0] - 1, hip[1] - 2], [hip[0] + 1, hip[1] + 3], 14, c.bottom);
-  leg(phase, true);                                          // 前の足
-  const [hx, hy] = head;
-  line([shoulder[0] + 1, shoulder[1] - 2], [hx - 1, hy + 8], 5, SKIN);   // 首
-  if (kind === "girl") {                                     // ポニーテール（走るとゆれる）
-    const sway = 6 * Math.sin(phase * 2), r = [hx - 9, hy - 5];
-    poly([r, [r[0] - 9, r[1] + 2 + sway * 0.4], [r[0] - 15, r[1] + 10 + sway], [r[0] - 11, r[1] + 13 + sway], [r[0] - 4, r[1] + 6]], c.hair);
-    circle(r, 3, "#ff8fae");
-  }
-  circle(head, 11, FACE);
-  poly([[hx + 10, hy - 4], [hx + 4, hy - 11], [hx - 6, hy - 10], [hx - 11, hy - 3], [hx - 10, hy + 5],
-        [hx - 5, hy + (kind === "girl" ? 9 : 3)], [hx - 3, hy - 3], [hx + 6, hy - 4]], c.hair);
-  if (kind === "boy") poly([[hx - 10, hy - 4], [hx - 6, hy - 12], [hx + 6, hy - 12], [hx + 10, hy - 6], [hx + 17, hy - 5], [hx + 16, hy - 3]], c.shoe);
-  circle([hx - 2, hy + 1], 2.6, FACE);                       // 耳
-  circle([hx + 6, hy - 1], 1.5, EYE);                        // 目
-  g.fillStyle = CHEEK; g.beginPath(); g.ellipse(...P([hx + 5.2, hy + 3.8]), 2.3 * scale, 1.3 * scale, 0, 0, 7); g.fill();
-  line([hx + 7, hy + 5], [hx + 9.5, hy + 4.5], 1.4, EYE);   // 口
-  arm(phase, true);                                          // 前の腕
-}
-
-function animateRunners(now) {
-  const cv = $("runners");
-  if (cv && !window.RUNNERS_3D && !$("login").hidden) {
-    const w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1;
-    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = w * dpr; cv.height = h * dpr; }
-    const g = cv.getContext("2d");
-    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
-    const k = Math.max(w / 400, h / 380), ox = (w - 400 * k) / 2, oy = h - 380 * k;   // 背景の絵と位置をそろえる
-    drawRunner(g, "girl", ox + 130 * k, oy + 358 * k, now / 1000, 1.15 * k);
-    drawRunner(g, "boy", ox + 250 * k, oy + 358 * k, now / 1000, 1.2 * k);
-  }
-  requestAnimationFrame(animateRunners);
-}
-requestAnimationFrame(animateRunners);
