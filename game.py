@@ -527,7 +527,7 @@ class Pen:
 
 
 # ---------- 走る2人と背景 ----------
-FRAME_W, FRAME_H, FRAME_COLS, FRAMES, STEP_SEC = 560, 800, 6, 24, 0.7    # 1コマの大きさ・横のコマ数・1歩のコマ数・1歩の秒数
+FRAME_W, FRAME_H, FRAME_COLS, FRAMES, STEP_SEC = 560, 800, 8, 48, 0.8    # 1コマの大きさ・横のコマ数・1歩のコマ数・1歩の秒数
 
 
 def picture(pen, name):
@@ -558,10 +558,19 @@ def person(pen, kind, x, ground, height, sec, lag=0.0):
         pen.surf.blit(pen.pics[key], (pen.r(x) - pen.pics[key].get_width() // 2, pen.r(ground - height * 0.925)))
 
 
+def warm_up(pen):
+    """走る2人の絵を先に全部作っておく（動いている途中で作ると、カクッと止まって見えるため）。"""
+    for kind, heights in (("girl", (420, 70)), ("boy", (430, 70))):
+        for height in heights:
+            for i in range(FRAMES):
+                person(pen, kind, -999, 0, height, (i + 0.5) / FRAMES * STEP_SEC)
+        pen.pics[("file", "runner_" + kind)] = None         # もとの大きい絵は、もう使わないので手放す
+
+
 def scene(pen, w, t):
-    """朝の東京。遠い絵ほどゆっくり流して、奥行きを出す。"""
+    """朝のカフェ通り。遠い絵ほどゆっくり流す。道の速さは、着地した足が動く速さと同じにして、すべって見えないようにする。"""
     pen.surf.set_clip((0, 0, pen.r(w), pen.surf.get_height()))
-    for name, top, speed in (("sky", 0, 0), ("city", 96, 12), ("shops", 120, 110), ("road", 520, 210)):
+    for name, top, speed in (("sky", 0, 0), ("city", 96, 14), ("shops", 120, 230), ("road", 520, 538)):
         key = ("scene", name)
         if key not in pen.pics:
             img = picture(pen, name)
@@ -1257,6 +1266,8 @@ def main():
     window = FineWindow()
     pen, clock = Pen(window.scale), pygame.time.Clock()
 
+    warm_up(pen)
+
     def show(busy=""):
         buttons = draw(pen, st, busy)
         window.show(pen.surf)
@@ -1265,6 +1276,7 @@ def main():
     pygame.key.set_text_input_rect(pygame.Rect(x, y, 316 * window.k, 54 * window.k))
     pygame.key.start_text_input()
     buttons, start, hand = show(), time.perf_counter(), False
+    last = start
     while True:
         moving = st["screen"] == "login" or (st["race"] is not None and st["race"] < RACE_SEC)    # 人が走っている間は描き続ける
         events, dirty = pygame.event.get() if moving else [pygame.event.wait()], moving
@@ -1298,10 +1310,12 @@ def main():
         if st["race"] is not None:
             st["race"] = time.perf_counter() - start
         if dirty:
-            st["t"] = time.perf_counter()
+            now = time.perf_counter()               # 時間は1/60秒きざみで進める（小さなばらつきで、がたつかないように）
+            st["t"] = st.get("t", 0) + max(1, round((now - last) * 60)) / 60
+            last = now
             buttons = show()
         if moving:
-            clock.tick(40)
+            clock.tick(120 if window.sdl else 60)       # きれいな窓では、画面の書きかえ（毎秒60回）に SDL が合わせてくれる
 
 
 if __name__ == "__main__":
