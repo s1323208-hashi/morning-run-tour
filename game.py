@@ -1042,16 +1042,18 @@ def page_explain(pen, st, busy):
         return buttons
     pen.text(X0 + 2, y + 12, "観光客と朝ランで東京の名所を回るための、一番短いコースを作るアプリ。", 16)
     y += 40
-    for i, (name, lesson, color, ink, text) in enumerate((
-            ("bitDP", "（第10回）", BLUE, BLUE_INK, "「どこを回ったか」ごとに、一番短い距離をメモしていく。必ず一番短いコースになる。"),
-            ("貪欲法", "（第9回）", ORANGE, ORANGE_INK, "今いる所から、一番近い名所へ行く。これをくり返す。すぐ決まるけど、遠回りのときもある。"),
-            ("全探索", "（第8回）", PURPLE, PURPLE_INK, "全部の順番をためす。bitDP の答えが合っているか、これで確かめた。"))):
+    for i, (name, lesson, color, ink, text, use) in enumerate((
+            ("bitDP", "（第10回）", BLUE, BLUE_INK, "とちゅうの一番短い距離をメモして、同じ計算をくり返さない。必ず一番短い。", "地図の青いコースを作っている。"),
+            ("貪欲法", "（第9回）", ORANGE, ORANGE_INK, "今いる所から一番近い所へ行くのをくり返す。すぐ決まるけど、遠回りもある。", "bitDP と比べる相手。オレンジの点線。"),
+            ("全探索", "（第8回）", PURPLE, PURPLE_INK, "全部の順番をためす。必ず一番短いけど、数が増えると終わらない。", "bitDP の答えが合っているか確かめた。"))):
         x = X0 + i * (w + 16)
-        head(x, y, 140, color)
+        head(x, y, 186, color)
         end = pen.text(x + 18, y + 32, name, 18, ink)
         pen.text(end, y + 32, lesson, 13, SUB)
         pen.para(x + 18, y + 62, text, 14, w - 34, gap=23)
-    y += 168
+        pen.text(x + 18, y + 142, "この作品では", 13, ink, heavy=True)
+        pen.text(x + 18, y + 165, use, 14)
+    y += 214
     pen.text(X0, y, "操作", 19, heavy=True)
     pen.card(X0, y + 18, PAGE_W, 118)
     for i, (key, what) in enumerate(OPS):

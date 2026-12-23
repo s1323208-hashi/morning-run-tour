@@ -324,9 +324,9 @@ function pageExplain() {
     ["全部外す", "東京駅だけにもどす"], ["走らせる", "2つのコースを同じ速さで走って比べる"], ["キーボード", "1〜5 でページ、← → で距離、↑ ↓ でペース、R で最初に戻す"]];
   return seg + `<div class="card pad">観光客と朝ランで東京の名所を回るための、一番短いコースを作るアプリ。</div>
     <h2 class="sec">使っているやり方</h2><div class="three">
-    <div class="card task" style="border-top-color:${C.blue}"><h3 class="bd">bitDP<small>（第10回）</small></h3>「どこを回ったか」ごとに、一番短い距離をメモしていく。必ず一番短いコースになる。</div>
-    <div class="card task" style="border-top-color:${C.greedy}"><h3 class="gr">貪欲法<small>（第9回）</small></h3>今いる所から、一番近い名所へ行く。これをくり返す。すぐ決まるけど、遠回りのときもある。</div>
-    <div class="card task" style="border-top-color:${C.purple}"><h3 style="color:${C.purpleInk}">全探索<small>（第8回）</small></h3>全部の順番をためす。bitDP の答えが合っているか、これで確かめた。</div></div>
+    <div class="card task" style="border-top-color:${C.blue}"><h3 class="bd">bitDP<small>（第10回）</small></h3>とちゅうの一番短い距離をメモして、同じ計算をくり返さない。必ず一番短い。<p class="use"><b class="bd">この作品では</b><br>地図の青いコースを作っている。</p></div>
+    <div class="card task" style="border-top-color:${C.greedy}"><h3 class="gr">貪欲法<small>（第9回）</small></h3>今いる所から一番近い所へ行くのをくり返す。すぐ決まるけど、遠回りもある。<p class="use"><b class="gr">この作品では</b><br>bitDP と比べる相手。オレンジの点線。</p></div>
+    <div class="card task" style="border-top-color:${C.purple}"><h3 style="color:${C.purpleInk}">全探索<small>（第8回）</small></h3>全部の順番をためす。必ず一番短いけど、数が増えると終わらない。<p class="use"><b style="color:${C.purpleInk}">この作品では</b><br>bitDP の答えが合っているか確かめた。</p></div></div>
     <h2 class="sec">操作</h2><div class="card pad ops">${ops.map(([k, w]) => `<div><b class="bd">${k}</b>${w}</div>`).join("")}</div>
     <h2 class="sec">地図の見かた</h2><div class="card pad">${legend(["line", "dash", "km", "sg", "pick", "plus"])}</div>
     <p class="foot">Python（pygame）で作ったアプリを JavaScript で書き直したもの。ブラウザのほうが計算が速い。地図データ © OpenStreetMap contributors
