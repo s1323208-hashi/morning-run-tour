@@ -15,13 +15,13 @@ const KM_PER_UNIT = 0.4, LAT0 = 35.7055, LON0 = 139.7225, KM_PER_LAT = 111.0;
 const KM_PER_LON = 111.32 * Math.cos(35.68 * Math.PI / 180);
 const fromLatLon = (lat, lon) => [(lon - LON0) * KM_PER_LON / KM_PER_UNIT, (LAT0 - lat) * KM_PER_LAT / KM_PER_UNIT];
 const SPOTS = PLACES.map(([name, lat, lon]) => [name, ...fromLatLon(lat, lon)]);
-const AREA_NAMES = [["皇居", 35.6845, 139.7535, "#6aa884"], ["隅田川", 35.6905, 139.7976, "#6f9fd0"], ["東京湾", 35.6555, 139.7775, "#6f9fd0"]];
+const AREA_NAMES = [["皇居", 35.6845, 139.7535, "#7f8c5c"], ["隅田川", 35.6905, 139.7976, "#6f8fa0"], ["東京湾", 35.6555, 139.7775, "#6f8fa0"]];
 
 const START_TARGET_KM = 17, TARGET_MIN = 2, TARGET_MAX = 30, JUST_KM = 1.0;
 const WEIGHT_KG = 60, START_PACE = 390, FASTEST = 180, SLOWEST = 600, PACE_STEP = 15;
-// パステルカラー（線や字は少し濃いめにして、見やすさも残す）
-const C = { blue: "#5b8ef0", greedy: "#ff9466", purple: "#b083e6", green: "#4fbf92", lime: "#fff1a6", dark: "#5a4e78", blueInk: "#3468cf", greedyInk: "#cf5a22", purpleInk: "#7c4cc0", greenInk: "#1f8a60",
-            gray: "#b9b1c9", red: "#f27e96", judge: { good: "#a6e8cb", short: "#b9ddfa", over: "#ffbcc8" } };
+// カフェの色: クリーム・エスプレッソ・デニム・テラコッタ・オリーブ
+const C = { blue: "#5b82b8", greedy: "#d0784c", purple: "#9a9b6c", green: "#c9a55c", lime: "#f6e3b4", dark: "#463a33", blueInk: "#365f96", greedyInk: "#ad5228", purpleInk: "#62663f", greenInk: "#846521",
+            gray: "#b3a695", red: "#c8683c", judge: { good: "#d5dcb4", short: "#cbd9e8", over: "#f0c6ad" } };
 
 // ---------- アルゴリズム ----------
 const distance = (a, b) => Math.hypot(a[1] - b[1], a[2] - b[2]);
@@ -194,7 +194,7 @@ fetch("tokyo_map.json").then(r => r.json()).then(d => { mapData = d; mapCache = 
 
 // [メニューの名前, 題名, 何をする画面か, 操作, 絵]
 const TABS = [
-  ["コース", "コースを作る", "選んだ名所を全部回って、東京駅にもどる一番短いコース", "地図の丸か、名所のボタンを押して選ぶ", '<path d="M12 22s7-7.2 7-12a7 7 0 1 0-14 0c0 4.8 7 12 7 12z" fill="currentColor"/><circle cx="12" cy="10" r="2.6" fill="#fff"/>'],
+  ["コース", "コースを作る", "選んだ名所を全部回って、東京駅にもどる一番短いコース", "地図の丸か、名所のボタンを押して選ぶ", '<path d="M12 22s7-7.2 7-12a7 7 0 1 0-14 0c0 4.8 7 12 7 12z" fill="currentColor"/><circle class="hole" cx="12" cy="10" r="2.6"/>'],
   ["比べる", "2つのやり方を比べる", "同じ名所を bitDP と貪欲法に渡して、どっちが短いか見る", "「走らせる」で、2人が同じ速さで走る", '<path d="M3 8h15m0 0-4-4m4 4-4 4M21 16H6m0 0 4-4m-4 4 4 4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'],
   ["グラフ", "名所の数を変えて比べる", "4〜15か所で3回ずつ計算した平均", "", '<rect x="3" y="13" width="4" height="8" rx="1" fill="currentColor"/><rect x="10" y="8" width="4" height="13" rx="1" fill="currentColor"/><rect x="17" y="3" width="4" height="18" rx="1" fill="currentColor"/>'],
   ["2倍3倍", "名所が2倍・3倍になると", "計算時間がどれだけ増えるか、3つのやり方で測る", "「どうして？」で理由が出る", '<text x="12" y="17" text-anchor="middle" font-size="14" font-weight="700" fill="currentColor">×3</text>'],
@@ -354,7 +354,7 @@ function render(keepScroll = true) {
 let mapCache = {};
 function mapBox(w, h) {           // 名所が全部入る四角を、画面の形に合わせて広げる（地図の目もり）
   const xs = SPOTS.map(s => s[1]), ys = SPOTS.map(s => s[2]);
-  let left = Math.min(...xs) - 1, right = Math.max(...xs) + 2.6, top = Math.min(...ys) - 1.1, bottom = Math.max(...ys) + 2.2;
+  let left = Math.min(...xs) - 1, right = Math.max(...xs) + 2.6, top = Math.min(...ys) - 2.1, bottom = Math.max(...ys) + 2.2;
   const need = w / h, bw = right - left, bh = bottom - top;
   if (bw / bh < need) { const more = bh * need - bw; left -= more / 2; right += more / 2; } else { const more = bw / need - bh; top -= more / 2; bottom += more / 2; }
   return { left, top, w: right - left, h: bottom - top };
@@ -366,17 +366,17 @@ function drawBackground(w, h, dpr) {
   cv.width = w * dpr; cv.height = h * dpr;
   const g = cv.getContext("2d");
   g.scale(dpr, dpr);
-  g.fillStyle = "#f8f4f1"; g.fillRect(0, 0, w, h);
+  g.fillStyle = "#f3ecdf"; g.fillRect(0, 0, w, h);
   if (!mapData) return cv;
   const P = ([x, y]) => [(x - box.left) * s, (y - box.top) * s];
   const path = (pts, close) => { g.beginPath(); pts.forEach((p, i) => { const [x, y] = P(p); i ? g.lineTo(x, y) : g.moveTo(x, y); }); if (close) g.closePath(); };
   const k = s / 40;                // Python 版の線の太さ（1目もり=40px）に合わせる
   g.lineJoin = g.lineCap = "round";
-  g.fillStyle = "#d4efd8"; mapData.parks.forEach(p => { if (p.length > 2) { path(p, true); g.fill(); } });
-  g.fillStyle = "#c7e3f8"; mapData.water.forEach(p => { if (p.length > 2) { path(p, true); g.fill(); } });
-  g.strokeStyle = "#c7e3f8"; g.lineWidth = 3 * k; mapData.rivers.forEach(l => { path(l); g.stroke(); });
-  g.strokeStyle = "#d8d2e2"; g.lineWidth = 2 * k; mapData.rail.forEach(l => { path(l); g.stroke(); });
-  const roads = [["#ffd8c2", 6], ["#ffe6d6", 5], ["#fff", 3], ["#fff", 2]];
+  g.fillStyle = "#dbe0c4"; mapData.parks.forEach(p => { if (p.length > 2) { path(p, true); g.fill(); } });
+  g.fillStyle = "#c8d9dd"; mapData.water.forEach(p => { if (p.length > 2) { path(p, true); g.fill(); } });
+  g.strokeStyle = "#c8d9dd"; g.lineWidth = 3 * k; mapData.rivers.forEach(l => { path(l); g.stroke(); });
+  g.strokeStyle = "#d8ccbb"; g.lineWidth = 2 * k; mapData.rail.forEach(l => { path(l); g.stroke(); });
+  const roads = [["#e6cfae", 6], ["#eedfc6", 5], ["#fffdf8", 3], ["#fffdf8", 2]];
   for (const level of [3, 2, 1, 0]) {
     g.strokeStyle = roads[level][0]; g.lineWidth = roads[level][1] * k;
     mapData.roads[level].forEach(l => { path(l); g.stroke(); });
@@ -416,8 +416,8 @@ function drawOneMap(cv) {
     pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); g.setLineDash([]); };
   if (numbers.length >= 2) {
     const dash = key === "1" ? [12, 9] : null;
-    line("#fff", 10); line(key === "1" ? C.greedy : C.blue, 6, dash);
-    if (key === "2") { g.strokeStyle = "#fff"; g.lineWidth = 2;     // 進む向き
+    line("#fffdf8", 10); line(key === "1" ? C.greedy : C.blue, 6, dash);
+    if (key === "2") { g.strokeStyle = "#fffdf8"; g.lineWidth = 2;     // 進む向き
       walk(pts, 52).forEach(([x, y, a]) => { g.beginPath(); g.moveTo(x + 5 * Math.cos(a + 2.5), y + 5 * Math.sin(a + 2.5));
         g.lineTo(x + 4 * Math.cos(a), y + 4 * Math.sin(a)); g.lineTo(x + 5 * Math.cos(a - 2.5), y + 5 * Math.sin(a - 2.5)); g.stroke(); }); }
     if (course) { g.font = "700 11px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
@@ -429,10 +429,10 @@ function drawOneMap(cv) {
   SPOTS.forEach((sp, i) => {
     const [x, y] = P(sp), on = st.chosen.has(i);
     if (!on && !course) return;
-    g.beginPath(); g.arc(x, y, (i === 0 ? R0 + 2 : R0) + 2, 0, 7); g.fillStyle = "#fff"; g.fill();
+    g.beginPath(); g.arc(x, y, (i === 0 ? R0 + 2 : R0) + 2, 0, 7); g.fillStyle = "#fffdf8"; g.fill();
     g.beginPath(); g.arc(x, y, i === 0 ? R0 + 2 : on ? R0 : R0 - 1, 0, 7);
     if (on) { g.fillStyle = i === 0 ? C.dark : key === "1" ? C.greedyInk : C.blueInk; g.fill(); } else { g.strokeStyle = C.gray; g.lineWidth = 2; g.stroke(); }
-    g.font = "700 13px sans-serif"; g.textAlign = "center"; g.fillStyle = i === 0 ? C.lime : on ? "#fff" : "#756b8c";
+    g.font = "700 13px sans-serif"; g.textAlign = "center"; g.fillStyle = i === 0 ? C.lime : on ? "#fffdf8" : "#75675b";
     g.fillText(i === 0 ? "S" : on ? order[i] : "+", x, y + 0.5);
     places.push([sp[0], x, y, on]);
   });
@@ -443,8 +443,8 @@ function drawOneMap(cv) {
       const tw = g.measureText(name).width + 12, cands = [[x + 16, y - 10], [x - 16 - tw, y - 10], [x - tw / 2, y + 16], [x - tw / 2, y - 36]];
       const hit = ([a, b]) => (a < 4 || a + tw > w - 4 ? 500 : 0) + used.reduce((sum, u) => sum + Math.max(0, Math.min(a + tw, u[2]) - Math.max(a, u[0])) * Math.max(0, Math.min(b + 20, u[3]) - Math.max(b, u[1])), 0);
       const [a, b] = cands.reduce((m, c) => hit(c) < hit(m) ? c : m); used.push([a, b, a + tw, b + 20]);
-      g.fillStyle = on ? "rgba(90,78,120,.94)" : "rgba(255,255,255,.94)"; roundRect(g, a, b, tw, 20, 7); g.fill();
-      g.fillStyle = on ? "#fff" : C.dark; g.fillText(name, a + 6, b + 10.5);
+      g.fillStyle = on ? "rgba(70,58,51,.94)" : "rgba(255,253,248,.94)"; roundRect(g, a, b, tw, 20, 7); g.fill();
+      g.fillStyle = on ? "#fffdf8" : C.dark; g.fillText(name, a + 6, b + 10.5);
     });
   }
   if (st.race && !course && numbers.length >= 2) {     // 走っている人（同じ速さなので、短いコースのほうが先に着く）
@@ -452,20 +452,20 @@ function drawOneMap(cv) {
     let rest = done * pts.slice(1).reduce((sum, p, i) => sum + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]), 0), at = pts[0];
     for (let i = 0; i + 1 < pts.length; i++) { const d = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
       if (rest <= d) { const k = d ? rest / d : 0; at = [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * k, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * k]; break; } rest -= d; at = pts[i + 1]; }
-    g.imageSmoothingQuality = "high"; drawPerson(g, key === "2" ? "girl" : "boy", at[0], at[1] + 4, 84, done < 1 ? t : 0.1);
+    g.imageSmoothingQuality = "high"; drawPerson(g, key === "2" ? "girl" : "boy", at[0], at[1] + 4, 70, done < 1 ? t : 0.1);
     const km = st.results[key].km * done;
     $("race" + key).textContent = done < 1 ? `${km.toFixed(1)}km` : `ゴール！ ${st.results[key].km.toFixed(1)}km・${runMinutes(st.results[key].km, st.pace).toFixed(0)}分`;
   }
   const km = s / KM_PER_UNIT;      // 縮尺・方位・クレジット
-  g.fillStyle = "rgba(255,255,255,.92)"; roundRect(g, 10, h - 36, km + 18, 27, 8); g.fill();
+  g.fillStyle = "rgba(255,253,248,.92)"; roundRect(g, 10, h - 36, km + 18, 27, 8); g.fill();
   g.strokeStyle = C.dark; g.lineWidth = 3; g.beginPath(); g.moveTo(19, h - 15); g.lineTo(19 + km, h - 15); g.stroke();
   g.fillStyle = C.dark; g.font = "600 12px sans-serif"; g.textAlign = "center"; g.fillText("1 km", 19 + km / 2, h - 26);
-  g.fillStyle = "#fff"; g.beginPath(); g.arc(w - 24, 24, 16, 0, 7); g.fill();
+  g.fillStyle = "#fffdf8"; g.beginPath(); g.arc(w - 24, 24, 16, 0, 7); g.fill();
   g.fillStyle = C.red; g.beginPath(); g.moveTo(w - 24, 11); g.lineTo(w - 30, 24); g.lineTo(w - 18, 24); g.fill();
   g.fillStyle = C.dark; g.fillText("N", w - 24, 31);
   const credit = "© OpenStreetMap contributors";
   g.font = "500 11px sans-serif"; g.textAlign = "left"; const cw = g.measureText(credit).width;
-  g.fillStyle = "rgba(255,255,255,.85)"; roundRect(g, w - cw - 14, h - 22, cw + 9, 17, 4); g.fill(); g.fillStyle = C.dark; g.fillText(credit, w - cw - 10, h - 13);
+  g.fillStyle = "rgba(255,253,248,.85)"; roundRect(g, w - cw - 14, h - 22, cw + 9, 17, 4); g.fill(); g.fillStyle = C.dark; g.fillText(credit, w - cw - 10, h - 13);
 }
 
 function raceLoop() {              // 走り終わるまで描き続ける

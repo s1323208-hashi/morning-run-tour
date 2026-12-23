@@ -31,7 +31,7 @@
 |---|---|
 | `game.py` | Python（pygame）版。授業で作ったもの |
 | `docs/` | Web 版（HTML / CSS / JavaScript）。`game.py` と同じアルゴリズムを JavaScript で書き直したもの |
-| `docs/assets/` | 走る2人と背景の絵（Web 版と Python 版で同じものを使う） |
+| `docs/assets/` | カフェ通りを走る2人と背景の絵（Web 版と Python 版で同じものを使う） |
 | `tools/` | 上の絵を作るプログラム（人物はレイマーチングの3D、背景は Pillow） |
 | `make_map_data.py` | OpenStreetMap から地図データ `tokyo_map.json` を作るプログラム |
 

@@ -3,7 +3,7 @@
 "use strict";
 const STEP = { w: 560, h: 800, cols: 6, n: 24, sec: 0.7 };      // 1コマの大きさ・横のコマ数・コマ数・1歩（左右）の秒数
 const art = {};
-for (const name of ["sky", "city", "trees", "road", "runner_girl", "runner_boy"]) {
+for (const name of ["sky", "city", "shops", "road", "runner_girl", "runner_boy"]) {
   const im = new Image(); im.onload = () => { art[name] = im; }; im.src = `assets/${name}.webp`;
 }
 
@@ -29,9 +29,9 @@ function drawPerson(g, kind, x, ground, h, sec, lag = 0) {
     if (art.sky) g.drawImage(art.sky, 0, 0, w, h);
     const layer = (name, top, speed) => { const im = art[name]; if (!im) return;
       const lw = im.width / 2 * k, lh = im.height / 2 * k; for (let x = -((t * speed * k) % lw); x < w; x += lw) g.drawImage(im, x, y(top), lw + 0.6, lh); };
-    layer("city", 150, 9); layer("trees", 320, 70); layer("road", 520, 210);
+    layer("city", 96, 12); layer("shops", 120, 110); layer("road", 520, 210);
     const size = Math.min(430 * k, w * 0.82), mid = w / 2, gap = Math.min(size * 0.34, w * 0.23);
-    drawPerson(g, "boy", mid + gap, y(588), size, t, 0.36);
+    drawPerson(g, "boy", mid + gap, y(592), size, t, 0.36);
     drawPerson(g, "girl", mid - gap, y(630), size * 0.98, t);
   }
   requestAnimationFrame(frame);
