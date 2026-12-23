@@ -125,10 +125,8 @@ function compareSizes(trials = 3, seed = 13) {   // 名所の数を 4〜15 か�
 function sizesFinding(rows) {
   const longer = rows.reduce((s, r) => s + (r["1"][0] - r["2"][0]) / r["2"][0], 0) / rows.length * 100;
   const last = rows[rows.length - 1];
-  const slow = rows.find(r => r["2"][1] > 10);
-  return [`貪欲法のコースは、bitDP より平均で ${longer.toFixed(0)}% 長かった（bitDP より短くなることはなかった）`,
-    slow ? `bitDP は ${slow.n}か所くらいから計算が10ミリ秒をこえて、${last.n}か所だと約${last["2"][1].toFixed(0)}ミリ秒かかった。貪欲法はずっと一瞬`
-         : `この端末だと、どの数でも bitDP は10ミリ秒かからなかった`];
+  return [`貪欲法は、平均で ${longer.toFixed(0)}% 遠回りになる`,
+    `でも計算は速い。${last.n}か所だと、bitDP は約${(last["2"][1] / 1000).toFixed(2)}秒、貪欲法は一瞬`];
 }
 
 const SCALE_SIZES = [5, 10, 15];
@@ -172,7 +170,7 @@ function autoPick(target) {       // おまかせ: コースののびがいち�
 
 // ---------- 文字の形 ----------
 function timeText(sec) {
-  if (sec < 1) return sec < 0.0001 ? `${(sec * 1e6).toFixed(0)}マイクロ秒` : sec < 0.01 ? `${(sec * 1000).toFixed(2)}ミリ秒` : `${(sec * 1000).toFixed(0)}ミリ秒`;
+  if (sec < 1) return sec < 0.01 ? "一瞬" : `${sec.toFixed(2)}秒`;
   if (sec < 60) return `${sec.toFixed(1)}秒`;
   if (sec < 3600) return `約${(sec / 60).toFixed(0)}分`;
   if (sec < 86400) return `約${(sec / 3600).toFixed(1)}時間`;
@@ -187,6 +185,7 @@ const paceText = p => `${Math.floor(p / 60)}'${String(p % 60).padStart(2, "0")}"
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 // ---------- 画面 ----------
+const EXAMPLE = [0, 3, 4, 11];     // 説明用の3か所: 東京タワー・築地本願寺・清洲橋（貪欲法だと遠回りになる）
 const firstState = () => ({ name: "", chosen: new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]), pace: START_PACE, target: START_TARGET_KM,
              page: 0, sub: 0, why: 0, race: null, results: startResults });
 const startResults = compare(chosenSpots(new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])));
@@ -196,11 +195,11 @@ fetch("tokyo_map.json").then(r => r.json()).then(d => { mapData = d; mapCache = 
 
 // [メニューの名前, 題名, 何をする画面か, 操作, 絵]
 const TABS = [
-  ["コース", "コースを作る", "選んだ名所を全部回って、東京駅にもどる一番短いコース", "地図の丸か、名所のボタンを押して選ぶ", '<path d="M12 22s7-7.2 7-12a7 7 0 1 0-14 0c0 4.8 7 12 7 12z" fill="currentColor"/><circle class="hole" cx="12" cy="10" r="2.6"/>'],
-  ["比べる", "2つのやり方を比べる", "同じ名所を bitDP と貪欲法に渡して、どっちが短いか見る", "「走らせる」で、2人が同じ速さで走る", '<path d="M3 8h15m0 0-4-4m4 4-4 4M21 16H6m0 0 4-4m-4 4 4 4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'],
-  ["グラフ", "名所の数を変えて比べる", "4〜15か所で3回ずつ計算した平均", "", '<rect x="3" y="13" width="4" height="8" rx="1" fill="currentColor"/><rect x="10" y="8" width="4" height="13" rx="1" fill="currentColor"/><rect x="17" y="3" width="4" height="18" rx="1" fill="currentColor"/>'],
-  ["2倍3倍", "名所が2倍・3倍になると", "計算時間がどれだけ増えるか、3つのやり方で測る", "「どうして？」で理由が出る", '<text x="12" y="17" text-anchor="middle" font-size="14" font-weight="700" fill="currentColor">×3</text>'],
-  ["説明", "アルゴリズムの説明", "どんなときに、どのやり方を使うか", "", '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="7.5" r="1.4" fill="currentColor"/><path d="M12 11v6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'],
+  ["コース", "一番短い朝ランコースを作る", "東京駅を出て、選んだ名所を全部回って、東京駅にもどる", "行きたい名所を押してみてください", '<path d="M12 22s7-7.2 7-12a7 7 0 1 0-14 0c0 4.8 7 12 7 12z" fill="currentColor"/><circle class="hole" cx="12" cy="10" r="2.6"/>'],
+  ["比べる", "2つの回り方を比べる", "近い所から順に回っても、一番短いとは限らない", "", '<path d="M3 8h15m0 0-4-4m4 4-4 4M21 16H6m0 0 4-4m-4 4 4 4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'],
+  ["グラフ", "名所が増えるとどうなる？", "4〜15か所で3回ずつ比べた平均", "", '<rect x="3" y="13" width="4" height="8" rx="1" fill="currentColor"/><rect x="10" y="8" width="4" height="13" rx="1" fill="currentColor"/><rect x="17" y="3" width="4" height="18" rx="1" fill="currentColor"/>'],
+  ["2倍3倍", "名所が2倍・3倍になると", "計算にかかる時間は、やり方で全然ちがう", "「どうして？」で理由が出る", '<text x="12" y="17" text-anchor="middle" font-size="14" font-weight="700" fill="currentColor">×3</text>'],
+  ["説明", "この作品のしくみ", "コースの決め方と、アプリの使い方", "", '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="7.5" r="1.4" fill="currentColor"/><path d="M12 11v6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'],
 ];
 const $ = id => document.getElementById(id);
 
@@ -240,43 +239,44 @@ function pageCourse() {
 }
 
 function pageCompare() {
-  const r = st.results, diff = r["1"].km - r["2"].km;
+  const r = st.results, diff = r["1"].km.toFixed(1) - r["2"].km.toFixed(1);      // 画面の数と合うように、丸めてから引く
   const head = st.chosen.size < 2 ? "名所を選ぶと比べられる" : diff < 0.05 ? "この名所だと、どっちも同じ長さ"
     : `bitDP のほうが <em>${diff.toFixed(1)}km</em>（${minutesGap(r, st.pace)}分）短い`;
   const rows = [["コースの長さ", "km", x => x.km, v => v.toFixed(1), 0.05], ["予想タイム", "分", x => runMinutes(x.km, st.pace), v => v.toFixed(0), 0.5],
-    ["計算時間", "ミリ秒", x => x.sec * 1000, v => v < 0.1 ? v.toFixed(3) : v < 10 ? v.toFixed(2) : v.toFixed(0), 1e-12]];
+    ["計算にかかる時間", "秒", x => x.sec, v => v < 0.01 ? "一瞬" : v.toFixed(2), 0.005]];
   const meters = rows.map(([label, unit, get, fmt, tol]) => {
     const best = Math.min(get(r["1"]), get(r["2"])), top = Math.max(get(r["1"]), get(r["2"])) || 1;
-    const line = (k, name, cls, color) => `<div class="r"><span class="${cls}">${name}</span><span><b>${fmt(get(r[k]))}</b><small>${unit}</small></span>
+    const line = (k, name, cls, color) => `<div class="r"><span class="${cls}">${name}</span><span><b>${fmt(get(r[k]))}</b><small>${fmt(get(r[k])) === "一瞬" ? "" : unit}</small></span>
       <span class="best">${Math.abs(get(r[k]) - best) < tol ? "◎" : ""}</span><i style="width:${Math.max(2, get(r[k]) / top * 100)}%;background:${color}"></i></div>`;
     return `<div class="card meter"><small>${label}</small>${line("2", "bitDP", "bd", C.blue)}${line("1", "貪欲法", "gr", C.greedy)}</div>`;
   }).join("");
-  const map = (k, name, cls) => `<div class="card"><div class="vs-head ${k === "1" ? "g" : ""}"><b class="${cls}">${name}</b><small id="race${k}">${k === "2" ? "全部の組み合わせから一番短く" : "いつも一番近い所へ"}</small></div>
+  const map = (k, name, cls) => `<div class="card"><div class="vs-head ${k === "1" ? "g" : ""}"><b class="${cls}">${name}</b><small id="race${k}">${k === "2" ? "全部の回り方から一番短く" : "いつも一番近い所へ"}</small></div>
     <div class="map-wrap"><canvas class="map" data-mode="${k}"></canvas></div></div>`;
-  return `<div class="answer"><b>${head}</b><button class="btn main" data-act="race" ${st.chosen.size < 2 ? "disabled" : ""}>▶ 走らせる</button></div>
+  return `<div class="answer"><b>${head}</b><button class="btn" data-act="example">3か所の例</button><button class="btn main" data-act="race" ${st.chosen.size < 2 ? "disabled" : ""}>▶ 走らせる</button></div>
     <div class="versus">${map("2", "bitDP", "bd")}${map("1", "貪欲法", "gr")}<div class="meters">${meters}</div></div>
-    ${legend(["sg", "pick"]).replace("</div>", '<span><b class="best">◎</b>いいほう</span><span>計算時間は動かすたびに少し変わる</span></div>')}`;
+    ${legend(["sg", "pick"]).replace("</div>", '<span><b class="best">◎</b>いいほう</span></div>')}`;
 }
 
 function barChart(rows, index, title) {
   const most = Math.max(...rows.flatMap(r => [r["1"][index], r["2"][index]])) * 1.08, unit = 10 ** Math.floor(Math.log10(most / 4));
   const top = 4 * unit * [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find(m => 4 * unit * m >= most);      // きりのいい目もり
-  const grid = [0, 1, 2, 3, 4].map(i => `<div class="grid" style="bottom:${i * 25}%"><span>${(top * i / 4).toFixed(index && top < 20 ? 1 : 0)}</span></div>`).join("");
+  const grid = [0, 1, 2, 3, 4].map(i => `<div class="grid" style="bottom:${i * 25}%"><span>${(top * i / 4).toFixed(index ? (top < 1 ? 2 : 1) : 0)}</span></div>`).join("");
   const groups = rows.map(r => {
     const h = k => Math.max(0.5, r[k][index] / top * 100);
-    const label = index === 1 && r["2"][1] >= top * 0.12 ? `<em style="bottom:${h("2") + 1}%">${r["2"][1].toFixed(0)}</em>` : "";
+    const label = index === 1 && r["2"][1] >= top * 0.12 ? `<em style="bottom:${h("2") + 1}%">${r["2"][1].toFixed(top < 1 ? 2 : 1)}</em>` : "";
     return `<div><i style="height:${h("2")}%;background:${C.blue}"></i><i style="height:${h("1")}%;background:${C.greedy}"></i>${label}</div>`;
   }).join("");
   return `<div class="card chart"><h3>${title}</h3><div class="plot">${grid}<div class="groups">${groups}</div></div>
-    <div class="xs">${rows.map(r => `<span>${r.n}</span>`).join("")}</div><div class="xlabel">名所の数（か所、東京駅をふくむ）</div></div>`;
+    <div class="xs">${rows.map(r => `<span>${r.n}</span>`).join("")}</div><div class="xlabel">名所の数（東京駅もふくむ）</div></div>`;
 }
 
 function pageGraph() {
   if (!st.rows) return "";
   const [a, b] = sizesFinding(st.rows);
+  const rows = st.rows.map(r => ({ n: r.n, "1": [r["1"][0], r["1"][1] / 1000], "2": [r["2"][0], r["2"][1] / 1000] }));      // ミリ秒 → 秒
   return `<div class="answer" style="min-height:84px"><div><b style="font-size:19px">${a}</b><div>${b}</div></div></div>
-  <div class="charts">${barChart(st.rows, 0, "コースの長さ（km）")}${barChart(st.rows, 1, "計算時間（ミリ秒）")}</div>
-  <div class="keys" style="margin-top:12px"><span><i style="background:${C.blue}"></i>bitDP</span><span><i style="background:${C.greedy}"></i>貪欲法</span><small>どっちにも同じ名所を渡している</small></div>`;
+  <div class="charts">${barChart(rows, 0, "コースの長さ（km）")}${barChart(rows, 1, "計算にかかる時間（秒）")}</div>
+  <div class="keys" style="margin-top:12px"><span><i style="background:${C.blue}"></i>bitDP</span><span><i style="background:${C.greedy}"></i>貪欲法</span><small>どっちも同じ名所で比べた</small></div>`;
 }
 
 function pageScale() {
@@ -285,31 +285,30 @@ function pageScale() {
   const color = { "貪欲法": C.greedy, "bitDP": C.blue, "全探索": C.purple }, ink = { "貪欲法": C.greedyInk, "bitDP": C.blueInk, "全探索": C.purpleInk };
   const logs = rows.flatMap(r => Object.keys(color).map(k => Math.log10(Math.max(r[k][1], 1e-7))));
   const low = Math.min(...logs), high = Math.max(...logs);
-  const [g, d, a] = ["貪欲法", "bitDP", "全探索"].map(k => rows.map(r => r[k][1]));
-  const d20 = d[2] * 2 ** 5 * (20 / 15) ** 2, d30 = d[2] * 2 ** 15 * (30 / 15) ** 2;
+  const d20 = rows[2]["bitDP"][1] * 2 ** 5 * (20 / 15) ** 2;
   const say = { "貪欲法": "増えてもずっと一瞬", "bitDP": "15か所くらいまでなら使える", "全探索": "3倍になると終わらない" };
   const more = {
-    "貪欲法": `毎回「残りの中で一番近い所」をさがすだけなので、n か所なら n × n 回くらいで終わる。2倍で約${(g[1] / g[0]).toFixed(0)}倍、3倍で約${(g[2] / g[0]).toFixed(0)}倍。`,
-    "bitDP": `「どの名所を回ったか」の組み合わせが 2ⁿ 通りあるので、1か所増えると表が2倍になる（n × n × 2ⁿ 回くらい）。2倍で約${(d[1] / d[0]).toFixed(0)}倍、3倍で約${Math.round(d[2] / d[0]).toLocaleString()}倍。20か所で${timeText(d20)}、30か所で${timeText(d30)}くらいになる見こみ。`,
-    "全探索": `並べ方が (n−1)! 通りあるので、1か所増えるたびに何倍にもなる（10か所→11か所で10倍）。15か所の時間は、10か所の結果から計算した目安。` };
+    "貪欲法": "残りの中から、一番近い所をさがすだけ。だから、名所が増えてもすぐ終わる。",
+    "bitDP": `「どこを回ったか」を全部メモするので、1か所増えるとメモが2倍になる。20か所だと${timeText(d20)}くらいの見こみ。`,
+    "全探索": `全部の順番をためすので、15か所だと${countText(rows[2].orders)}通りもある。15か所の時間は、10か所の結果から計算した目安。` };
   return `<div class="three">${Object.keys(color).map(name => `<div class="card algo" style="border-top-color:${color[name]}">
     <h2 style="color:${ink[name]}">${name}</h2><p class="say">${say[name]}</p>
-    ${rows.map((r, i) => { const [count, sec] = r[name], k = (Math.log10(Math.max(sec, 1e-7)) - low) / (high - low || 1);
-      return `<div class="srow"><span>${r.n}か所<br><small>${i ? `${i + 1}倍` : "もと"}</small></span><span><b>${timeText(sec)}</b><br><small>計算 ${countText(count)}回${name === "全探索" && r.guess ? "（目安）" : ""}</small></span>
+    ${rows.map((r, i) => { const sec = r[name][1], k = (Math.log10(Math.max(sec, 1e-7)) - low) / (high - low || 1);
+      return `<div class="srow"><span>${r.n}か所<br><small>${i ? `${i + 1}倍` : "もと"}</small></span><span><b>${timeText(sec)}</b><br><small>${name === "全探索" && r.guess ? "計算した目安" : "&nbsp;"}</small></span>
         <div class="lb"><i style="width:${Math.max(4, k * 100)}%;background:${color[name]}"></i></div></div>`; }).join("")}
     <details><summary>どうして？</summary>${more[name]}</details></div>`).join("")}</div>
-    <p class="foot">棒は、時間が10倍になるごとに同じだけのびる。同じ名所を3つのやり方に渡して測った。</p>`;
+    <p class="foot">棒が長いほど、時間がかかる（時間が10倍になるごとに、同じだけのびる）。</p>`;
 }
 
-const WHYS = [["回る順番を決めるタスク", "東京駅を出て、選んだ名所を全部回って戻ってくるので「回る順番を決める」タスク（B）になる。"],
-  ["遠回りしたくない", "観光客といっしょに走るので、むだに遠回りしたくない。だから必ず最短になる bitDP にした。"],
-  ["多くても15か所", "全探索だと約870億通りで終わらないけど、15か所までなら bitDP で出せる（Python 版で約2秒）。"],
-  ["貪欲法と比べた理由", "貪欲法は、人が地図を見て「次は一番近い所」と決めるのに近いので、比べる相手にした。"],
-  ["ほかを使わない理由", "幅優先探索・ダイクストラ法は2つの地点の間の道を見つけるもので、回る順番は決められないので使っていない。"]];
+const WHYS = [["回る順番を決めたい", "東京駅を出て、名所を全部回って戻ってくる。その順番を決める作品だから。"],
+  ["遠回りしたくない", "観光客といっしょに走るので、遠回りしたくない。bitDP なら必ず一番短い。"],
+  ["多くても15か所", "全部の順番をためすと、約872億通りあって終わらない。bitDP なら約2秒。"],
+  ["貪欲法と比べた理由", "「次は一番近い所へ」は、人が地図を見て決めるときのやり方に近いから。"],
+  ["ほかを使わない理由", "幅優先探索とダイクストラ法は、2つの場所をつなぐ道をさがすやり方。回る順番は決められない。"]];
 
 function pageExplain() {
-  const seg = `<div class="seg">${["やり方の選び方", "アプリの使い方"].map((t, i) => `<button class="${st.sub === i ? "on" : ""}" data-act="sub" data-v="${i}">${t}</button>`).join("")}</div>`;
-  if (st.sub === 0) {
+  const seg = `<div class="seg">${["しくみと使い方", "やり方の選び方"].map((t, i) => `<button class="${st.sub === i ? "on" : ""}" data-act="sub" data-v="${i}">${t}</button>`).join("")}</div>`;
+  if (st.sub === 1) {
     const tasks = [
       ["A　道をさがす", C.green, C.greenInk, "迷路、倉庫のロボット、避難の道", [["幅優先探索", "どのマスも同じ時間で通れるとき。マスが一番少ない道"], ["ダイクストラ法", "場所で時間がちがうとき。一番早く着く道"]]],
       ["B　回る順番を決める", C.blue, C.blueInk, "配達のルート、見回り、朝ランツアー", [["bitDP", "15か所くらいまで。必ず最短"], ["貪欲法", "もっと多いとき、すぐ答えがほしいとき"], ["全探索", "8か所くらいまで。全部ためして必ず最短"]]],
@@ -323,11 +322,11 @@ function pageExplain() {
   }
   const ops = [["地図の丸・名所のボタン", "行きたい名所を選ぶ・やめる"], ["−／＋", "距離を1km、ペースを15秒ずつ変える"], ["おまかせ", "走りたい距離に合わせて名所を選ぶ"],
     ["全部外す", "東京駅だけにもどす"], ["走らせる", "2つのコースを同じ速さで走って比べる"], ["キーボード", "1〜5 でページ、← → で距離、↑ ↓ でペース、R で最初に戻す"]];
-  return seg + `<div class="card pad">ホテルや旅行会社が、観光客と朝ランで東京の名所を回るコースを作るためのアプリ。</div>
+  return seg + `<div class="card pad">観光客と朝ランで東京の名所を回るための、一番短いコースを作るアプリ。</div>
     <h2 class="sec">使っているやり方</h2><div class="three">
-    <div class="card task" style="border-top-color:${C.blue}"><h3 class="bd">bitDP<small>（第10回）</small></h3>回った名所の組み合わせごとに、一番短い長さを表にしていく。必ず最短だけど、名所が増えると時間がかかる。</div>
-    <div class="card task" style="border-top-color:${C.greedy}"><h3 class="gr">貪欲法<small>（第9回）</small></h3>今いる場所から一番近い名所に順番に行く。すぐ出るけど、遠回りになることがある。</div>
-    <div class="card task" style="border-top-color:${C.purple}"><h3 style="color:${C.purpleInk}">全探索<small>（第8回）</small></h3>全部の順番をためす。bitDP の答えが本当に最短かを確かめるのに使った。</div></div>
+    <div class="card task" style="border-top-color:${C.blue}"><h3 class="bd">bitDP<small>（第10回）</small></h3>「どこを回ったか」ごとに、一番短い距離をメモしていく。必ず一番短いコースになる。</div>
+    <div class="card task" style="border-top-color:${C.greedy}"><h3 class="gr">貪欲法<small>（第9回）</small></h3>今いる所から、一番近い名所へ行く。これをくり返す。すぐ決まるけど、遠回りのときもある。</div>
+    <div class="card task" style="border-top-color:${C.purple}"><h3 style="color:${C.purpleInk}">全探索<small>（第8回）</small></h3>全部の順番をためす。bitDP の答えが合っているか、これで確かめた。</div></div>
     <h2 class="sec">操作</h2><div class="card pad ops">${ops.map(([k, w]) => `<div><b class="bd">${k}</b>${w}</div>`).join("")}</div>
     <h2 class="sec">地図の見かた</h2><div class="card pad">${legend(["line", "dash", "km", "sg", "pick", "plus"])}</div>
     <p class="foot">Python（pygame）で作ったアプリを JavaScript で書き直したもの。ブラウザのほうが計算が速い。地図データ © OpenStreetMap contributors
@@ -438,7 +437,7 @@ function drawOneMap(cv) {
     g.fillText(i === 0 ? "S" : on ? order[i] : "+", x, y + 0.5);
     places.push([sp[0], x, y, on]);
   });
-  if (course) {                    // 名所の名前。丸やほかの名前と重ならない側（右・左・下・上）に置く
+  if (course || numbers.length <= 6) {                    // 名所の名前。丸やほかの名前と重ならない側（右・左・下・上）に置く
     g.font = "600 13px sans-serif"; g.textAlign = "left";
     const used = places.map(([, x, y]) => [x - 13, y - 13, x + 13, y + 13]);
     places.forEach(([name, x, y, on]) => {
@@ -496,9 +495,9 @@ function act(kind, v) {
   if (kind !== "race") st.race = null;
   if (kind === "target") st.target = Math.max(TARGET_MIN, Math.min(TARGET_MAX, st.target + v));
   else if (kind === "pace") st.pace = Math.max(FASTEST, Math.min(SLOWEST, st.pace + v));
-  else if (kind === "toggle" || kind === "auto" || kind === "clear") {
+  else if (["toggle", "auto", "clear", "example"].includes(kind)) {
     if (kind === "toggle") { st.chosen.has(v) ? st.chosen.delete(v) : st.chosen.add(v); }
-    else st.chosen = kind === "auto" ? autoPick(st.target) : new Set([0]);
+    else st.chosen = kind === "auto" ? autoPick(st.target) : new Set(kind === "example" ? EXAMPLE : [0]);
     st.results = compare(chosenSpots(st.chosen));
   } else if (kind === "page") {
     st.page = v; render(false);

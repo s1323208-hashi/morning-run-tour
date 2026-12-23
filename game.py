@@ -203,10 +203,15 @@ def minutes_gap(results, pace):
     return round(run_minutes(results["1"]["km"], pace)) - round(run_minutes(results["2"]["km"], pace))
 
 
+def km_gap(results):
+    """コースの長さの差（km）。画面に出す「10.2km」「12.1km」と合うように、丸めてから引く。"""
+    return round(results["1"]["km"], 1) - round(results["2"]["km"], 1)
+
+
 def finding(results, pace):
     """比べた数から、分かったことを1文にする。"""
     dp, gr = results["2"], results["1"]
-    diff = gr["km"] - dp["km"]
+    diff = km_gap(results)
     if diff < 0.05:
         head = "この名所だと、どっちも同じ長さのコースになった"
     else:
@@ -235,10 +240,8 @@ def compare_sizes(trials=3, seed=13):
 def sizes_finding(rows):
     """何回も比べた表から、分かったことを2つの文にする。"""
     longer = sum((r["1"][0] - r["2"][0]) / r["2"][0] for r in rows) / len(rows) * 100
-    slow = next((r["n"] for r in rows if r["2"][1] > 100), None)
-    first = f"貪欲法のコースは、bitDP より平均で {longer:.0f}% 長かった（bitDP より短くなることはなかった）"
-    second = (f"bitDP は {slow}か所くらいから計算が0.1秒をこえて、{rows[-1]['n']}か所だと約{rows[-1]['2'][1] / 1000:.1f}秒かかった。"
-              f"貪欲法はずっと一瞬" if slow else "どの数でも、bitDP の計算は0.1秒かからなかった")
+    first = f"貪欲法は、平均で {longer:.0f}% 遠回りになる"
+    second = f"でも計算は速い。{rows[-1]['n']}か所だと、bitDP は約{rows[-1]['2'][1] / 1000:.0f}秒、貪欲法は一瞬"
     return first, second
 
 
@@ -271,9 +274,11 @@ def scale_test():
 
 
 def time_text(sec):
-    """秒を、ミリ秒・秒・時間・日の読みやすい形にする。"""
+    """秒を、一瞬・秒・分・時間・日の読みやすい形にする。"""
+    if sec < 0.01:
+        return "一瞬"
     if sec < 1:
-        return f"{sec * 1000:.2f}ミリ秒" if sec < 0.01 else f"{sec * 1000:.0f}ミリ秒"
+        return f"{sec:.2f}秒"
     if sec < 60:
         return f"{sec:.1f}秒"
     if sec < 3600:
@@ -358,11 +363,11 @@ ROAD_STYLE = [((230, 207, 174), 6), ((238, 223, 198), 5), (WHITE, 3), (WHITE, 2)
 AREA_NAMES = [("皇居", 35.6845, 139.7535, (127, 140, 92)), ("隅田川", 35.6905, 139.7976, (111, 143, 160)),
               ("東京湾", 35.6555, 139.7775, (111, 143, 160))]
 # [メニューの名前, 題名, 何をする画面か, 操作]
-TABS = [("コース", "コースを作る", "選んだ名所を全部回って、東京駅にもどる一番短いコース", "地図の丸か、名所のボタンを押して選ぶ"),
-        ("比べる", "2つのやり方を比べる", "同じ名所を bitDP と貪欲法に渡して、どっちが短いか見る", "「走らせる」で、2人が同じ速さで走る"),
-        ("グラフ", "名所の数を変えて比べる", "4〜15か所で3回ずつ計算した平均（前もって測った数）", ""),
-        ("2倍3倍", "名所が2倍・3倍になると", "計算時間がどれだけ増えるか、3つのやり方で測った", "「どうして？」で理由が出る"),
-        ("説明", "アルゴリズムの説明", "どんなときに、どのやり方を使うか", "")]
+TABS = [("コース", "一番短い朝ランコースを作る", "東京駅を出て、選んだ名所を全部回って、東京駅にもどる", "行きたい名所を押してみてください"),
+        ("比べる", "2つの回り方を比べる", "近い所から順に回っても、一番短いとは限らない", ""),
+        ("グラフ", "名所が増えるとどうなる？", "4〜15か所で3回ずつ比べた平均（前もって測った数）", ""),
+        ("2倍3倍", "名所が2倍・3倍になると", "計算にかかる時間は、やり方で全然ちがう", "「どうして？」で理由が出る"),
+        ("説明", "この作品のしくみ", "コースの決め方と、アプリの使い方", "")]
 
 
 def wrap(font, text, width):
@@ -731,7 +736,7 @@ def draw_map(pen, st, x, y, w, h, key, course=True, busy=False):
         places.append((spot[0], px, py, on))
         if i and course:
             buttons.append((pygame.Rect(px - 17, py - 17, 34, 34), ("toggle", i)))
-    if course:                                  # 名所の名前。ほかの丸や名前と重ならない側（右・左・下・上）に置く
+    if course or len(numbers) <= 6:             # 名所の名前（比べるページは、少ないときだけ）。ほかの丸や名前と重ならない側（右・左・下・上）に置く
         used = [pygame.Rect(px - 13, py - 13, 26, 26) for _, px, py, _ in places]
         for name, px, py, on in places:
             tw = pen.width(name, 13) + 12
@@ -828,9 +833,14 @@ def page_course(pen, st, busy):
 RACE_SEC = 9                                    # 長いほうのコースを走り終わるまでの秒数
 
 
+def line_of(func):
+    """関数が game.py の何行目にあるか（展示で、すぐに指せるように画面に出す）。"""
+    return func.__code__.co_firstlineno
+
+
 def page_compare(pen, st, busy):
     results, pace = st["results"], st["pace"]
-    diff = results["1"]["km"] - results["2"]["km"]
+    diff = km_gap(results)
     pen.box(X0, Y0, PAGE_W, 66, BEIGE, 10)
     if len(st["chosen"]) < 2:
         pen.text(X0 + 22, Y0 + 33, "名所を選ぶと比べられる", 24, heavy=True)
@@ -842,10 +852,10 @@ def page_compare(pen, st, busy):
         pen.text(x + 2, Y0 + 34, f"（{minutes_gap(results, pace)}分）短い", 23, heavy=True)
     r = pen.button(X0 + PAGE_W - 162, Y0 + 10, 146, 46, "　走らせる", True, 16)
     pen.poly([(r.x + 24, r.y + 15), (r.x + 24, r.y + 31), (r.x + 37, r.y + 23)], CREAM)
-    buttons = [(r, ("race",))]
+    buttons = [(r, ("race",)), (pen.button(X0 + PAGE_W - 318, Y0 + 10, 146, 46, "3か所の例", False, 16), ("example",))]
     top, h, mw = Y0 + 80, PAGE_H - 80 - 34, (PAGE_W - 250 - 32) / 2
     race = st.get("race")
-    for i, (key, name, how, color, ink) in enumerate((("2", "bitDP", "全部の組み合わせから一番短く", BLUE, BLUE_INK),
+    for i, (key, name, how, color, ink) in enumerate((("2", "bitDP", "全部の回り方から一番短く", BLUE, BLUE_INK),
                                                       ("1", "貪欲法", "いつも一番近い所へ", ORANGE, ORANGE_INK))):
         x = X0 + i * (mw + 16)
         pen.card(x, top, mw, h)
@@ -869,7 +879,7 @@ def page_compare(pen, st, busy):
         pen.text(x + mw - 16, top + 22, how, 14, SUB if race is None else INK, "r")
     x, ch = X0 + PAGE_W - 250, (h - 24) / 3
     rows = [("コースの長さ", "km", lambda r: r["km"], "{:.1f}"), ("予想タイム", "分", lambda r: run_minutes(r["km"], pace), "{:.0f}"),
-            ("計算時間", "ミリ秒", lambda r: r["sec"] * 1000, "{:.2f}")]
+            ("計算にかかる時間", "秒", lambda r: r["sec"], "{:.2f}")]
     for i, (label, unit, get, fmt) in enumerate(rows):
         y = top + i * (ch + 12)
         pen.card(x, y, 250, ch)
@@ -878,14 +888,15 @@ def page_compare(pen, st, busy):
         for j, (key, name, color, ink) in enumerate((("2", "bitDP", BLUE, BLUE_INK), ("1", "貪欲法", ORANGE, ORANGE_INK))):
             v, ry = get(results[key]), y + 45 + j * (ch - 50) / 2
             pen.text(x + 16, ry, name, 13, ink)
-            end = pen.text(x + 72, ry - 1, fmt.format(v) if v < 100 or unit != "ミリ秒" else f"{v:.0f}", 21)
-            pen.text(end + 4, ry + 2, unit, 13, SUB)
+            shown = "一瞬" if unit == "秒" and v < 0.01 else fmt.format(v)
+            end = pen.text(x + 72, ry - 1, shown, 21)
+            pen.text(end + 4, ry + 2, "" if shown == "一瞬" else unit, 13, SUB)
             if fmt.format(v) == fmt.format(best):
                 pen.text(x + 226, ry, "◎", 17, BEST, "c")
             pen.box(x + 16, ry + 15, max(4, 218 * v / most), 7, color, 3.5)
     end = legend(pen, X0, Y0 + PAGE_H - 9, ["sg", "pick"])
     end = pen.text(end + 6, Y0 + PAGE_H - 9, "◎", 15, BEST)
-    pen.text(end + 5, Y0 + PAGE_H - 9, "いいほう　　計算時間は動かすたびに少し変わる", 13)
+    pen.text(end + 5, Y0 + PAGE_H - 9, f"いいほう　　計算：bit_dp（{line_of(bit_dp)}行目）・greedy（{line_of(greedy)}行目）", 13)
     return buttons
 
 
@@ -900,16 +911,16 @@ def bar_chart(pen, x, y, w, h, rows, index, title):
     for i in range(5):                          # 目もり
         gy = base - height * i / 4
         pen.line([(gx, gy), (x + w - 18, gy)], 1, LINE)
-        pen.text(gx - 8, gy, f"{top * i / 4:,.0f}", 13, SUB, "r")
+        pen.text(gx - 8, gy, f"{top * i / 4:.{1 if index else 0}f}", 13, SUB, "r")
     group = (w - 80) / len(rows)
     for i, r in enumerate(rows):
         for j, (key, color) in enumerate((("2", BLUE), ("1", ORANGE))):
             bar = max(2, height * r[key][index] / top)
             pen.box(gx + i * group + group * (0.1 + 0.41 * j), base - bar, group * 0.39, bar, color, min(4, bar / 2))
         if index == 1 and r["2"][1] >= top * 0.12:
-            pen.text(gx + (i + 0.3) * group, base - height * r["2"][1] / top - 11, f"{r['2'][1]:.0f}", 13, BLUE_INK, "c")
+            pen.text(gx + (i + 0.3) * group, base - height * r["2"][1] / top - 11, f"{r['2'][1]:.1f}", 13, BLUE_INK, "c")
         pen.text(gx + (i + 0.5) * group, base + 15, str(r["n"]), 13, INK, "c")
-    pen.text(gx + (w - 80) / 2, base + 38, "名所の数（か所、東京駅をふくむ）", 13, SUB, "c")
+    pen.text(gx + (w - 80) / 2, base + 38, "名所の数（東京駅もふくむ）", 13, SUB, "c")
 
 
 def page_graph(pen, st, busy):
@@ -917,17 +928,18 @@ def page_graph(pen, st, busy):
     if not rows:
         return []
     first, second = sizes_finding(rows)
+    rows = [{**r, "1": (r["1"][0], r["1"][1] / 1000), "2": (r["2"][0], r["2"][1] / 1000)} for r in rows]     # ミリ秒 → 秒
     pen.box(X0, Y0, PAGE_W, 84, BEIGE, 10)
     pen.text(X0 + 22, Y0 + 29, first, 20, heavy=True)
     pen.text(X0 + 22, Y0 + 58, second, 15)
     w, h = (PAGE_W - 18) / 2, PAGE_H - 98 - 34
     bar_chart(pen, X0, Y0 + 98, w, h, rows, 0, "コースの長さ（km）")
-    bar_chart(pen, X0 + w + 18, Y0 + 98, w, h, rows, 1, "計算時間（ミリ秒）")
+    bar_chart(pen, X0 + w + 18, Y0 + 98, w, h, rows, 1, "計算にかかる時間（秒）")
     x, y = X0, Y0 + PAGE_H - 9
     for name, color in (("bitDP", BLUE), ("貪欲法", ORANGE)):
         pen.box(x, y - 7, 14, 14, color, 4)
         x = pen.text(x + 21, y, name, 15) + 20
-    pen.text(x, y, "どっちにも同じ名所を渡している", 13, SUB)
+    pen.text(x, y, "どっちも同じ名所で比べた", 13, SUB)
     return []
 
 
@@ -940,12 +952,11 @@ def page_scale(pen, st, busy):
              "全探索": (PURPLE, PURPLE_INK, "3倍になると終わらない")}
     logs = [math.log10(max(r[k][1], 1e-7)) for r in rows for k in style]
     low, high = min(logs), max(logs)
-    g, d = ([r[k][1] for r in rows] for k in ("貪欲法", "bitDP"))
+    d = [r["bitDP"][1] for r in rows]
     d20 = d[2] * 2 ** 5 * (20 / 15) ** 2
-    why = {"貪欲法": f"毎回「残りの中で一番近い所」をさがすだけなので、n × n 回くらいで終わる。2倍で約{g[1] / g[0]:.0f}倍、3倍で約{g[2] / g[0]:.0f}倍。",
-           "bitDP": f"「どの名所を回ったか」が 2ⁿ 通りあるので、1か所増えると表が2倍になる。2倍で約{d[1] / d[0]:.0f}倍、3倍で約{d[2] / d[0]:,.0f}倍。"
-                    f"20か所だと{time_text(d20)}くらいの見こみ。",
-           "全探索": "並べ方が (n−1)! 通りあるので、1か所増えるたびに何倍にもなる（10→11か所で10倍）。15か所は、10か所の結果から計算した目安。"}
+    why = {"貪欲法": "残りの中から、一番近い所をさがすだけ。だから、名所が増えてもすぐ終わる。",
+           "bitDP": f"「どこを回ったか」を全部メモするので、1か所増えるとメモが2倍になる。20か所だと{time_text(d20)}くらいの見こみ。",
+           "全探索": f"全部の順番をためすので、15か所だと{count_text(rows[-1]['orders'])}通りもある。15か所の時間は、10か所の結果から計算した目安。"}
     w, h = (PAGE_W - 32) / 3, PAGE_H - 34
     for i, (name, (color, ink, say)) in enumerate(style.items()):
         x = X0 + i * (w + 16)
@@ -955,12 +966,12 @@ def page_scale(pen, st, busy):
         pen.text(x + 20, Y0 + 66, say, 16)
         y = Y0 + 90
         for j, r in enumerate(rows):
-            count, sec = r[name]
+            sec = r[name][1]
             pen.line([(x + 20, y), (x + w - 20, y)], 1, LINE)
             pen.text(x + 20, y + 23, f"{r['n']}か所", 15)
             pen.text(x + 20, y + 45, f"{j + 1}倍" if j else "もと", 13, SUB)
             pen.text(x + 98, y + 22, time_text(sec), 21)
-            pen.text(x + 98, y + 46, f"計算 {count_text(count)}回" + ("（目安）" if name == "全探索" and r["guess"] else ""), 13, SUB)
+            pen.text(x + 98, y + 46, "計算した目安" if name == "全探索" and r["guess"] else "", 13, SUB)
             k = (math.log10(max(sec, 1e-7)) - low) / (high - low or 1)
             pen.box(x + 20, y + 62, w - 40, 8, SOFT, 4)
             pen.box(x + 20, y + 62, max(8, (w - 40) * k), 8, color, 4)
@@ -972,7 +983,7 @@ def page_scale(pen, st, busy):
         buttons.append((pygame.Rect(x + 14, y, 140, 30), ("open", i)))
         if opened:
             pen.para(x + 20, y + 42, why[name], 14, w - 38)
-    pen.text(X0, Y0 + PAGE_H - 9, "棒は、時間が10倍になるごとに同じだけのびる。同じ名所を3つのやり方に渡して測った。", 13, SUB)
+    pen.text(X0, Y0 + PAGE_H - 9, "棒が長いほど、時間がかかる（時間が10倍になるごとに、同じだけのびる）。", 13, SUB)
     return buttons
 
 
@@ -983,11 +994,11 @@ TASKS = [("A　道をさがす", GREEN, GREEN_INK, "迷路、倉庫のロボッ�
           [("bitDP", "15か所くらいまで。必ず最短"), ("貪欲法", "もっと多いとき、すぐ答えがほしいとき"), ("全探索", "8か所くらいまで。全部ためして必ず最短")]),
          ("C　つながりを調べる", PURPLE, PURPLE_INK, "ネットワーク、停電の広がり",
           [("深さ優先探索", "つながっている所を全部たどるとき"), ("幅優先探索", "近い順に、何段目かも知りたいとき")])]
-WHYS = [("回る順番のタスク", "東京駅を出て、選んだ名所を全部回って戻ってくるので「回る順番を決める」タスク（B）になる。"),
-        ("遠回りしたくない", "観光客といっしょに走るので、むだに遠回りしたくない。だから必ず最短になる bitDP にした。"),
-        ("多くても15か所", "全探索だと約870億通りで終わらないけど、15か所までなら bitDP で出せる（約2秒）。"),
-        ("貪欲法と比べた理由", "貪欲法は、人が地図を見て「次は一番近い所」と決めるのに近いので、比べる相手にした。"),
-        ("ほかを使わない理由", "幅優先探索・ダイクストラ法は2つの地点の間の道を見つけるもので、回る順番は決められないので使っていない。")]
+WHYS = [("回る順番を決めたい", "東京駅を出て、名所を全部回って戻ってくる。その順番を決める作品だから。"),
+        ("遠回りしたくない", "観光客といっしょに走るので、遠回りしたくない。bitDP なら必ず一番短い。"),
+        ("多くても15か所", "全部の順番をためすと、約872億通りあって終わらない。bitDP なら約2秒。"),
+        ("貪欲法と比べた理由", "「次は一番近い所へ」は、人が地図を見て決めるときのやり方に近いから。"),
+        ("ほかを使わない理由", "幅優先探索とダイクストラ法は、2つの場所をつなぐ道をさがすやり方。回る順番は決められない。")]
 OPS = [("地図の丸・名所のボタン", "行きたい名所を選ぶ・やめる"), ("−／＋（矢印キー）", "← → で距離、↑ ↓ でペース"), ("おまかせ（A キー）", "距離に合わせて名所を選ぶ"),
        ("全部外す（C キー）", "東京駅だけにもどす"), ("走らせる（スペース）", "2つのコースを同じ速さで走る"), ("1〜5 キー / R キー", "ページを変える / 最初に戻す")]
 
@@ -995,7 +1006,7 @@ OPS = [("地図の丸・名所のボタン", "行きたい名所を選ぶ・や�
 def page_explain(pen, st, busy):
     buttons, w = [], (PAGE_W - 32) / 3
     pen.box(X0, Y0, 336, 44, SOFT, 22)
-    for i, name in enumerate(("やり方の選び方", "アプリの使い方")):
+    for i, name in enumerate(("しくみと使い方", "やり方の選び方")):
         if st["sub"] == i:
             pen.box(X0 + 4 + i * 164, Y0 + 4, 164, 36, WHITE, 18)
         pen.text(X0 + 86 + i * 164, Y0 + 22, name, 15, INK if st["sub"] == i else SUB, "c")
@@ -1005,7 +1016,7 @@ def page_explain(pen, st, busy):
     def head(x, y, h, color, fill=WHITE):       # 上に色の帯がついたカード
         pen.box(x, y, w, 40, color, 10)
         pen.box(x, y + 6, w, h - 6, fill, 4, LINE)
-    if st["sub"] == 0:
+    if st["sub"] == 1:
         for i, (title, color, ink, example, algos) in enumerate(TASKS):
             x = X0 + i * (w + 16)
             head(x, y, 262, color, (241, 244, 246) if i == 1 else WHITE)
@@ -1029,12 +1040,12 @@ def page_explain(pen, st, busy):
         pen.box(X0, y + 78, PAGE_W, 54, PALE, 8)
         pen.text(X0 + 20, y + 105, WHYS[st["why"]][1], 15)
         return buttons
-    pen.text(X0 + 2, y + 12, "ホテルや旅行会社が、観光客と朝ランで東京の名所を回るコースを作るためのアプリ。", 16)
+    pen.text(X0 + 2, y + 12, "観光客と朝ランで東京の名所を回るための、一番短いコースを作るアプリ。", 16)
     y += 40
     for i, (name, lesson, color, ink, text) in enumerate((
-            ("bitDP", "（第10回）", BLUE, BLUE_INK, "回った名所の組み合わせごとに、一番短い長さを表にしていく。必ず最短だけど、名所が増えると時間がかかる。"),
-            ("貪欲法", "（第9回）", ORANGE, ORANGE_INK, "今いる場所から一番近い名所に順番に行く。すぐ出るけど、遠回りになることがある。"),
-            ("全探索", "（第8回）", PURPLE, PURPLE_INK, "全部の順番をためす。bitDP の答えが本当に最短かを確かめるのに使った。"))):
+            ("bitDP", "（第10回）", BLUE, BLUE_INK, "「どこを回ったか」ごとに、一番短い距離をメモしていく。必ず一番短いコースになる。"),
+            ("貪欲法", "（第9回）", ORANGE, ORANGE_INK, "今いる所から、一番近い名所へ行く。これをくり返す。すぐ決まるけど、遠回りのときもある。"),
+            ("全探索", "（第8回）", PURPLE, PURPLE_INK, "全部の順番をためす。bitDP の答えが合っているか、これで確かめた。"))):
         x = X0 + i * (w + 16)
         head(x, y, 140, color)
         end = pen.text(x + 18, y + 32, name, 18, ink)
@@ -1171,6 +1182,9 @@ class FineWindow:
         self.sdl.SDL_RenderPresent(self.ren)
 
 
+EXAMPLE = {0, 3, 4, 11}                         # ★ 説明用の3か所: 東京タワー・築地本願寺・清洲橋（貪欲法だと遠回りになる）
+
+
 def new_state():
     st = {"screen": "login", "name": "", "name_in": "", "typing": "", "chosen": set(START_CHOSEN) | {0},
           "pace": START_PACE, "target": START_TARGET_KM, "page": 0, "sub": 0, "why": 0, "open": set(), "race": None,
@@ -1235,14 +1249,14 @@ def do(st, action, show):
         st["target"] = max(TARGET_MIN, min(TARGET_MAX, st["target"] + action[1]))
     elif kind == "pace":
         st["pace"] = max(FASTEST, min(SLOWEST, st["pace"] + action[1]))
-    elif kind in ("toggle", "auto", "clear"):
+    elif kind in ("toggle", "auto", "clear", "example"):
         if kind == "toggle":
             st["chosen"] = st["chosen"] ^ {action[1]}       # 選んでいなければ入れる、選んでいれば外す
         elif kind == "auto":
             st["chosen"] = auto_pick(st["target"])
             print(f"おまかせ（目標 {st['target']}km）: {len(st['chosen'])}か所を選んだ")
         else:
-            st["chosen"] = {0}
+            st["chosen"] = set(EXAMPLE) if kind == "example" else {0}
         if len(st["chosen"]) > 12:              # 数が多いときだけ時間がかかる
             show("コースを計算中…")
         st["results"] = compare(chosen_spots(st["chosen"]))

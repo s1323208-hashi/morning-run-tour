@@ -102,7 +102,7 @@ canvas.map { display: block; width: 100%; height: 100%; }
 /* 2. 比べる */
 .answer { background: #e9dfcc; border-radius: 10px; padding: 12px 22px; display: flex; align-items: center; gap: 20px; justify-content: space-between; }
 .answer b { font: 600 25px/1.35 var(--serif); } .answer b em { font-style: normal; font-size: 34px; color: var(--blue-ink); }
-.answer .btn { white-space: nowrap; flex: none; }
+.answer .btn { white-space: nowrap; flex: none; } .answer > :first-child { margin-right: auto; }
 .versus { display: grid; grid-template-columns: 1fr 1fr 250px; gap: 16px; margin: 14px 0 12px; height: calc(100% - 128px); min-height: 380px; }
 .versus > .card { display: flex; flex-direction: column; min-height: 0; }
 .vs-head { display: flex; align-items: baseline; justify-content: space-between; padding: 9px 16px 7px; border-bottom: 4px solid var(--blue); }
