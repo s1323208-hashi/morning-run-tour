@@ -79,7 +79,8 @@ function checkAllOrders(spots) {  // 全探索: 0番以外の並べ方を全部�
 const ALGORITHMS = { "1": ["貪欲法", greedy], "2": ["bitDP", bitDP] };
 
 function timeIt(fn) {             // ブラウザの時計は粗いので、速いものは何回もやって平均する
-  const result = fn();
+  const begin = performance.now(), result = fn(), first = performance.now() - begin;
+  if (first >= 8) return [result, first / 1000];           // 時間がかかるものは、1回だけで測る（待ち時間を短くする）
   for (let reps = 1; ; reps *= 4) {
     const t0 = performance.now();
     for (let k = 0; k < reps; k++) fn();
@@ -186,9 +187,10 @@ const paceText = p => `${Math.floor(p / 60)}'${String(p % 60).padStart(2, "0")}"
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 // ---------- 画面 ----------
-const st = { name: "", chosen: new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]), pace: START_PACE, target: START_TARGET_KM,
-             page: 0, sub: 0, why: 0, race: null, rows: null, scale: null, results: null };
-st.results = compare(chosenSpots(st.chosen));
+const firstState = () => ({ name: "", chosen: new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]), pace: START_PACE, target: START_TARGET_KM,
+             page: 0, sub: 0, why: 0, race: null, results: startResults });
+const startResults = compare(chosenSpots(new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])));
+const st = { ...firstState(), rows: null, scale: null };
 let mapData = null;
 fetch("tokyo_map.json").then(r => r.json()).then(d => { mapData = d; mapCache = {}; drawMap(); }).catch(() => {});
 
@@ -320,7 +322,7 @@ function pageExplain() {
       <div class="why-text">${WHYS[st.why][1]}</div>`;
   }
   const ops = [["地図の丸・名所のボタン", "行きたい名所を選ぶ・やめる"], ["−／＋", "距離を1km、ペースを15秒ずつ変える"], ["おまかせ", "走りたい距離に合わせて名所を選ぶ"],
-    ["全部外す", "東京駅だけにもどす"], ["走らせる", "2つのコースを同じ速さで走って比べる"], ["キーボード", "1〜5 でページ、← → で距離、↑ ↓ でペース"]];
+    ["全部外す", "東京駅だけにもどす"], ["走らせる", "2つのコースを同じ速さで走って比べる"], ["キーボード", "1〜5 でページ、← → で距離、↑ ↓ でペース、R で最初に戻す"]];
   return seg + `<div class="card pad">ホテルや旅行会社が、観光客と朝ランで東京の名所を回るコースを作るためのアプリ。</div>
     <h2 class="sec">使っているやり方</h2><div class="three">
     <div class="card task" style="border-top-color:${C.blue}"><h3 class="bd">bitDP<small>（第10回）</small></h3>回った名所の組み合わせごとに、一番短い長さを表にしていく。必ず最短だけど、名所が増えると時間がかかる。</div>
@@ -329,7 +331,7 @@ function pageExplain() {
     <h2 class="sec">操作</h2><div class="card pad ops">${ops.map(([k, w]) => `<div><b class="bd">${k}</b>${w}</div>`).join("")}</div>
     <h2 class="sec">地図の見かた</h2><div class="card pad">${legend(["line", "dash", "km", "sg", "pick", "plus"])}</div>
     <p class="foot">Python（pygame）で作ったアプリを JavaScript で書き直したもの。ブラウザのほうが計算が速い。地図データ © OpenStreetMap contributors
-      <button class="link" data-act="logout">ログアウト</button></p>`;
+      <button class="link" data-act="reset">最初に戻す</button></p>`;
 }
 
 const PAGES = [pageCourse, pageCompare, pageGraph, pageScale, pageExplain];
@@ -509,7 +511,10 @@ function act(kind, v) {
   else if (kind === "guest" || kind === "login") {
     st.name = kind === "login" && $("nickname").value.trim() ? $("nickname").value.trim() : "ゲスト";
     $("login").hidden = true; $("main").hidden = false; st.page = 0; return render(false);
-  } else if (kind === "logout") { $("main").hidden = true; $("login").hidden = false; st.sub = 0; }
+  } else if (kind === "reset") {   // 最初に戻す（測ったグラフの数だけは、そのまま使う）
+    Object.assign(st, firstState()); $("nickname").value = "";
+    $("main").hidden = true; $("login").hidden = false;
+  }
   render();
 }
 
@@ -521,7 +526,7 @@ document.addEventListener("click", ev => {
 $("login-form").addEventListener("submit", ev => { ev.preventDefault(); act("login"); });
 document.addEventListener("keydown", ev => {      // キーボードの操作（Python 版と同じ）
   if ($("main").hidden || ev.metaKey || ev.ctrlKey || ev.altKey) return;
-  const keys = { ArrowLeft: ["target", -1], ArrowRight: ["target", 1], ArrowUp: ["pace", -PACE_STEP], ArrowDown: ["pace", PACE_STEP], a: ["auto"], c: ["clear"] };
+  const keys = { ArrowLeft: ["target", -1], ArrowRight: ["target", 1], ArrowUp: ["pace", -PACE_STEP], ArrowDown: ["pace", PACE_STEP], a: ["auto"], c: ["clear"], r: ["reset"] };
   const todo = keys[ev.key] || (/^[1-5]$/.test(ev.key) ? ["page", Number(ev.key) - 1] : null);
   if (todo) { ev.preventDefault(); act(...todo); }
 });

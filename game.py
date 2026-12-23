@@ -10,7 +10,7 @@
 #   左のメニュー / 1〜5 : コース・比べる・グラフ・2倍3倍・説明 を切り替える
 #   −／＋（← →）       : 走りたい距離を 1km ずつ    −／＋（↑ ↓）: ペースを15秒ずつ
 #   おまかせ（A）       : 目標の距離に収まるように、名所を自動で選ぶ    全部外す（C）
-#   走らせる（スペース）: 比べるページで、2人が2つのコースを同じ速さで走る    Esc : 終わる
+#   走らせる（スペース）: 比べるページで、2人が2つのコースを同じ速さで走る    R : 最初に戻す    Esc を2回 : 終わる
 import ctypes
 import glob
 import json
@@ -360,8 +360,8 @@ AREA_NAMES = [("皇居", 35.6845, 139.7535, (127, 140, 92)), ("隅田川", 35.69
 # [メニューの名前, 題名, 何をする画面か, 操作]
 TABS = [("コース", "コースを作る", "選んだ名所を全部回って、東京駅にもどる一番短いコース", "地図の丸か、名所のボタンを押して選ぶ"),
         ("比べる", "2つのやり方を比べる", "同じ名所を bitDP と貪欲法に渡して、どっちが短いか見る", "「走らせる」で、2人が同じ速さで走る"),
-        ("グラフ", "名所の数を変えて比べる", "4〜15か所で3回ずつ計算した平均", ""),
-        ("2倍3倍", "名所が2倍・3倍になると", "計算時間がどれだけ増えるか、3つのやり方で測る", "「どうして？」で理由が出る"),
+        ("グラフ", "名所の数を変えて比べる", "4〜15か所で3回ずつ計算した平均（前もって測った数）", ""),
+        ("2倍3倍", "名所が2倍・3倍になると", "計算時間がどれだけ増えるか、3つのやり方で測った", "「どうして？」で理由が出る"),
         ("説明", "アルゴリズムの説明", "どんなときに、どのやり方を使うか", "")]
 
 
@@ -985,11 +985,11 @@ TASKS = [("A　道をさがす", GREEN, GREEN_INK, "迷路、倉庫のロボッ�
           [("深さ優先探索", "つながっている所を全部たどるとき"), ("幅優先探索", "近い順に、何段目かも知りたいとき")])]
 WHYS = [("回る順番のタスク", "東京駅を出て、選んだ名所を全部回って戻ってくるので「回る順番を決める」タスク（B）になる。"),
         ("遠回りしたくない", "観光客といっしょに走るので、むだに遠回りしたくない。だから必ず最短になる bitDP にした。"),
-        ("多くても15か所", "全探索だと約870億通りで終わらないけど、15か所までなら bitDP で出せる（約1秒）。"),
+        ("多くても15か所", "全探索だと約870億通りで終わらないけど、15か所までなら bitDP で出せる（約2秒）。"),
         ("貪欲法と比べた理由", "貪欲法は、人が地図を見て「次は一番近い所」と決めるのに近いので、比べる相手にした。"),
         ("ほかを使わない理由", "幅優先探索・ダイクストラ法は2つの地点の間の道を見つけるもので、回る順番は決められないので使っていない。")]
 OPS = [("地図の丸・名所のボタン", "行きたい名所を選ぶ・やめる"), ("−／＋（矢印キー）", "← → で距離、↑ ↓ でペース"), ("おまかせ（A キー）", "距離に合わせて名所を選ぶ"),
-       ("全部外す（C キー）", "東京駅だけにもどす"), ("走らせる（スペース）", "2つのコースを同じ速さで走る"), ("1〜5 キー / Esc", "ページを変える / 終わる")]
+       ("全部外す（C キー）", "東京駅だけにもどす"), ("走らせる（スペース）", "2つのコースを同じ速さで走る"), ("1〜5 キー / R キー", "ページを変える / 最初に戻す")]
 
 
 def page_explain(pen, st, busy):
@@ -1080,6 +1080,9 @@ def tab_icon(pen, i, x, y, ink, back):
         pen.line([(x, y), (x, y + 4.5)], 2.4, ink)
 
 
+ESC_NOTE = "もう1回 Esc を押すと終わる"
+
+
 def draw(pen, st, busy=""):
     """いまの画面を描き、クリックできる所の一覧 [(四角, やること)] を返す。"""
     if st["screen"] == "login":
@@ -1101,8 +1104,8 @@ def draw(pen, st, busy=""):
     pen.text(38, H - 62, st["name"][:1], 16, INK, "c")
     name = st["name"] + "さん"
     pen.text(66, H - 62, name if pen.width(name, 15) < SIDE - 74 else st["name"][:5] + "…", 15, CREAM)
-    pen.text(66, H - 34, "ログアウト", 13, LATTE)
-    buttons.append((pygame.Rect(58, H - 46, 90, 26), ("logout",)))
+    pen.text(66, H - 34, "最初に戻す（R）", 13, LATTE)
+    buttons.append((pygame.Rect(58, H - 46, 118, 26), ("reset",)))
     _, title, what, how = TABS[page]
     pen.text(X0, 37, title, 28, heavy=True)
     pen.text(X0, 68, what, 15, SUB)
@@ -1110,7 +1113,7 @@ def draw(pen, st, busy=""):
         w = pen.width(how, 14) + 28
         pen.box(W - 24 - w, 44, w, 34, SOFT, 6)
         pen.text(W - 24 - w / 2, 61, how, 14, INK, "c")
-    buttons += PAGE_FUNCS[page](pen, st, busy)
+    buttons += PAGE_FUNCS[page](pen, st, "" if busy == ESC_NOTE else busy)
     if busy:                                    # 計算中のおしらせ
         pen.box(W / 2 - 60, H / 2 - 44, 330, 88, WHITE, 10, SAND, 3)
         pen.text(W / 2 + 105, H / 2, busy, 18, INK, "c")
@@ -1176,6 +1179,30 @@ def new_state():
     return st
 
 
+MEASURED_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "measured.json")
+
+
+def measured(name, func):
+    """グラフと2倍3倍の数は、測るのに時間がかかる。1回測ったらファイルに残して、次からはすぐ出す。
+    名所（SPOTS）を変えたときや、測り直したくて measured.json を消したときは、もう1回測る。"""
+    spots = [list(spot) for spot in SPOTS]
+    try:
+        with open(MEASURED_FILE, encoding="utf-8") as f:
+            saved = json.load(f)
+    except (OSError, ValueError):
+        saved = {}
+    if saved.get("spots") != spots:
+        saved = {"spots": spots}
+    if name not in saved:
+        saved[name] = func()
+        try:
+            with open(MEASURED_FILE, "w", encoding="utf-8") as f:
+                json.dump(saved, f, ensure_ascii=False)
+        except OSError:
+            pass                                # 残せなくても、画面には出せる
+    return saved[name]
+
+
 def do(st, action, show):
     """クリックやキーでたのまれたことをする。show(文字) は「計算中」を出すための関数。"""
     kind = action[0]
@@ -1186,18 +1213,18 @@ def do(st, action, show):
         st["screen"], st["typing"] = "app", ""
         pygame.key.stop_text_input()
         print(f"ログイン: {st['name']}さん")
-    elif kind == "logout":
-        st["screen"], st["page"], st["sub"] = "login", 0, 0
+    elif kind == "reset":                       # 最初に戻す（測ったグラフの数だけは、そのまま使う）
+        st.update({key: value for key, value in new_state().items() if key not in ("rows", "scale", "t")})
         pygame.key.start_text_input()
     elif kind == "page":
         st["page"] = action[1]
         if st["page"] == 2 and st["rows"] is None:      # 1回目だけ測る（15か所は少し時間がかかる）
             show("名所の数を変えて計算中…")
-            st["rows"] = compare_sizes()
+            st["rows"] = measured("rows", compare_sizes)
             print("→ " + " / ".join(sizes_finding(st["rows"])))
         if st["page"] == 3 and st["scale"] is None:
             show("2倍・3倍で計算中…")
-            st["scale"] = scale_test()
+            st["scale"] = measured("scale", scale_test)
     elif kind in ("sub", "why"):
         st[kind] = action[1]
     elif kind == "open":
@@ -1229,7 +1256,7 @@ def key_action(st, event):
             st["name_in"] = st["name_in"][:-1]
         return ("login",) if event.key == pygame.K_RETURN and not st["typing"] else None
     keys = {pygame.K_LEFT: ("target", -1), pygame.K_RIGHT: ("target", 1), pygame.K_UP: ("pace", -PACE_STEP), pygame.K_DOWN: ("pace", PACE_STEP),
-            pygame.K_a: ("auto",), pygame.K_c: ("clear",), **{pygame.K_1 + i: ("page", i) for i in range(len(TABS))}}
+            pygame.K_a: ("auto",), pygame.K_c: ("clear",), pygame.K_r: ("reset",), **{pygame.K_1 + i: ("page", i) for i in range(len(TABS))}}
     if event.key == pygame.K_SPACE and st["page"] == 1:
         return ("race",)
     return keys.get(event.key)
@@ -1239,7 +1266,7 @@ def capture(path):
     """スライド用に、画面ごとの画像を保存する（AL2_CAPTURE=保存先.png python3 game.py）。"""
     pen, st = Pen(2), new_state()
     st.update(name=os.environ.get("AL2_NAME", "ゲスト"), t=0.06)
-    st["rows"], st["scale"] = compare_sizes(), scale_test()
+    st["rows"], st["scale"] = measured("rows", compare_sizes), measured("scale", scale_test)
 
     def save(name, **change):
         st.update(change)
@@ -1276,15 +1303,24 @@ def main():
     pygame.key.set_text_input_rect(pygame.Rect(x, y, 316 * window.k, 54 * window.k))
     pygame.key.start_text_input()
     buttons, start, hand = show(), time.perf_counter(), False
-    last = start
+    last, esc = start, -9.0
     while True:
         moving = st["screen"] == "login" or (st["race"] is not None and st["race"] < RACE_SEC)    # 人が走っている間は描き続ける
         events, dirty = pygame.event.get() if moving else [pygame.event.wait()], moving
         for event in events:
             action = None
-            if event.type == pygame.QUIT or (event.type == pygame.WINDOWCLOSE) or (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE and not st["typing"]):
+            if event.type == pygame.QUIT or (event.type == pygame.WINDOWCLOSE):
                 pygame.quit()
                 return
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                if st["typing"]:                # 日本語の変換をやめる Esc
+                    continue
+                if time.perf_counter() - esc < 2:
+                    pygame.quit()
+                    return
+                esc = time.perf_counter()       # まちがえて押しても閉じないように、2秒以内に2回で終わる
+                show(ESC_NOTE)
+                continue
             if event.type == pygame.KEYDOWN:
                 action = key_action(st, event)
             elif event.type == pygame.TEXTINPUT and st["screen"] == "login":
